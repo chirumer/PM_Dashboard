@@ -600,6 +600,16 @@ function setupVisualizationListeners() {
         selectGoogleForm.addEventListener('click', () => {
             closeModal('collection-type-modal');
             showModal('google-form-modal');
+            
+            // Set default dates when modal opens
+            const today = new Date();
+            const todayStr = today.toISOString().split('T')[0];
+            const twoDaysLater = new Date();
+            twoDaysLater.setDate(today.getDate() + 2);
+            const twoDaysLaterStr = twoDaysLater.toISOString().split('T')[0];
+            
+            document.getElementById('form-start-date').value = todayStr;
+            document.getElementById('form-end-date').value = twoDaysLaterStr;
         });
     }
     if (selectMeeting) {
@@ -668,6 +678,27 @@ function setupGoogleFormModal() {
     const cancelBtn = document.getElementById('cancel-google-form');
     const generateBtn = document.getElementById('generate-form');
     
+    // Set default dates when modal elements are available
+    const setDefaultDates = () => {
+        const startDateInput = document.getElementById('form-start-date');
+        const endDateInput = document.getElementById('form-end-date');
+        
+        if (startDateInput && endDateInput) {
+            // Get today's date
+            const today = new Date();
+            const todayStr = today.toISOString().split('T')[0];
+            
+            // Get date two days from now
+            const twoDaysLater = new Date();
+            twoDaysLater.setDate(today.getDate() + 2);
+            const twoDaysLaterStr = twoDaysLater.toISOString().split('T')[0];
+            
+            // Set default values
+            startDateInput.value = todayStr;
+            endDateInput.value = twoDaysLaterStr;
+        }
+    };
+    
     if (cancelBtn) {
         cancelBtn.addEventListener('click', () => {
             closeModal('google-form-modal');
@@ -706,6 +737,9 @@ function setupGoogleFormModal() {
             showNotification('Google Form created successfully!', 'success');
         });
     }
+    
+    // Set default dates immediately
+    setDefaultDates();
 }
 
 // Setup Meeting modal
