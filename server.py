@@ -76,6 +76,91 @@ def check_debug():
     debug_mode = os.getenv('DEBUG', 'false').lower() == 'true'
     return jsonify({'debug': debug_mode})
 
+@app.route('/api/jira/create-issue', methods=['POST'])
+def create_jira_issue():
+    """Create a JIRA issue for a subtask"""
+    try:
+        data = request.json
+        task_title = data.get('taskTitle', '')
+        subtask_description = data.get('subtaskDescription', '')
+        
+        if not task_title or not subtask_description:
+            return jsonify({'error': 'Task title and subtask description are required'}), 400
+        
+        # JIRA credentials from environment
+        jira_base_url = os.getenv('JIRA_BASE_URL')
+        jira_email = os.getenv('JIRA_EMAIL')
+        jira_api_token = os.getenv('JIRA_API_TOKEN')
+        jira_project_key = os.getenv('JIRA_PROJECT_KEY')
+        
+        if not all([jira_base_url, jira_email, jira_api_token, jira_project_key]):
+            return jsonify({'error': 'JIRA credentials not configured'}), 500
+        
+        # Create JIRA issue
+        jira_url = f"{jira_base_url}/rest/api/3/issue"
+        
+        # Prepare the issue data - only include subtask description
+        issue_data = {
+            "fields": {
+                "project": {
+                    "key": jira_project_key
+                },
+                "summary": subtask_description,
+                "description": {
+                    "type": "doc",
+                    "version": 1,
+                    "content": [
+                        {
+                            "type": "paragraph",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": subtask_description
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "issuetype": {
+                    "name": "Task"
+                }
+            }
+        }
+        
+        # Make request to JIRA API
+        auth = (jira_email, jira_api_token)
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json"
+        }
+        
+        response = requests.post(jira_url, json=issue_data, auth=auth, headers=headers)
+        
+        if response.status_code == 201:
+            issue = response.json()
+            issue_key = issue.get('key')
+            issue_url = f"{jira_base_url}/browse/{issue_key}"
+            
+            return jsonify({
+                'success': True,
+                'issueKey': issue_key,
+                'issueUrl': issue_url,
+                'message': f'JIRA issue {issue_key} created successfully'
+            })
+        else:
+            error_msg = response.json().get('errors', response.text)
+            return jsonify({
+                'success': False,
+                'error': f'JIRA API error: {error_msg}'
+            }), response.status_code
+            
+    except Exception as e:
+        print(f"Error creating JIRA issue: {str(e)}")
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
 @app.route('/api/chat', methods=['POST'])
 def process_chat():
     """Process chat messages from the AI Visualization Assistant"""

@@ -12,6 +12,7 @@ let tasks = []; // Tasks per scenario
 let currentEditingTaskId = null;
 let pendingTasksFromAI = null; // Temporarily store AI-generated tasks for approval
 let expandedTasks = new Set(); // Track which tasks are expanded
+let sentToJira = new Set(); // Track subtasks sent to JIRA (format: "scenarioId-taskId-subtaskIndex")
 
 // DOM Elements - will be initialized after DOM loads
 let landingPage, createWorkItemBox, dialogOverlay, dialogContent;
@@ -2013,6 +2014,9 @@ function setupViewModals() {
             closeModal('view-metadata-modal');
             closeModal('task-modal');
             closeModal('approve-tasks-modal');
+            closeModal('preflight-modal');
+            closeModal('preflight-results-modal');
+            closeModal('jira-modal');
         }
     });
     
@@ -2043,6 +2047,61 @@ function setupViewModals() {
                 });
             }
         });
+    }
+    
+    // Pre-Flight Test Modal
+    const closePreFlightModal = document.getElementById('close-preflight-modal');
+    const closePreFlightBtn = document.getElementById('close-preflight-btn');
+    const runPreFlightBtn = document.getElementById('run-preflight-btn');
+    const loadPassingSample = document.getElementById('load-passing-sample');
+    const loadFailingSample = document.getElementById('load-failing-sample');
+    
+    if (closePreFlightModal) {
+        closePreFlightModal.addEventListener('click', () => closeModal('preflight-modal'));
+    }
+    if (closePreFlightBtn) {
+        closePreFlightBtn.addEventListener('click', () => closeModal('preflight-modal'));
+    }
+    if (runPreFlightBtn) {
+        runPreFlightBtn.addEventListener('click', () => {
+            console.log('Run Pre-Flight button clicked');
+            window.runPreFlightTest();
+        });
+    }
+    if (loadPassingSample) {
+        loadPassingSample.addEventListener('click', () => loadPreFlightSample('passing'));
+    }
+    if (loadFailingSample) {
+        loadFailingSample.addEventListener('click', () => loadPreFlightSample('failing'));
+    }
+    
+    // Pre-Flight Results Modal
+    const closePreFlightResultsModal = document.getElementById('close-preflight-results-modal');
+    const closePreFlightResultsBtn = document.getElementById('close-preflight-results-btn');
+    const backToPreFlightTest = document.getElementById('back-to-preflight-test');
+    
+    if (closePreFlightResultsModal) {
+        closePreFlightResultsModal.addEventListener('click', () => closeModal('preflight-results-modal'));
+    }
+    if (closePreFlightResultsBtn) {
+        closePreFlightResultsBtn.addEventListener('click', () => closeModal('preflight-results-modal'));
+    }
+    if (backToPreFlightTest) {
+        backToPreFlightTest.addEventListener('click', () => {
+            closeModal('preflight-results-modal');
+            showModal('preflight-modal');
+        });
+    }
+    
+    // JIRA Modal
+    const cancelJira = document.getElementById('cancel-jira');
+    const confirmJira = document.getElementById('confirm-jira');
+    
+    if (cancelJira) {
+        cancelJira.addEventListener('click', () => closeModal('jira-modal'));
+    }
+    if (confirmJira) {
+        confirmJira.addEventListener('click', confirmSendToJira);
     }
 }
 
@@ -2183,14 +2242,32 @@ function renderWorkBenchTasksTable() {
         if (hasSubtasks && isExpanded) {
             task.subtasks.forEach((subtask, index) => {
                 const subtaskRow = document.createElement('tr');
-                subtaskRow.className = 'bg-gray-50 hover:bg-blue-50 cursor-pointer transition-colors';
-                subtaskRow.onclick = () => generateEventSpec(task.title, subtask);
+                subtaskRow.className = 'bg-gray-50 hover:bg-blue-50 transition-colors';
+                
+                // Check if this subtask has been sent to JIRA
+                const jiraKey = `${scenarioId}-${task.id}-${index}`;
+                const alreadySent = sentToJira.has(jiraKey);
                 
                 subtaskRow.innerHTML = `
                     <td class="px-4 py-2 pl-12">
-                        <div class="flex items-center gap-2">
-                            <i class="fas fa-arrow-turn-up fa-rotate-90 text-gray-400 text-xs"></i>
-                            <div class="text-sm text-gray-700">${subtask}</div>
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 flex-1 cursor-pointer" onclick="generateEventSpec('${task.title.replace(/'/g, "\\'")}', '${subtask.replace(/'/g, "\\'")}')">
+                                <i class="fas fa-arrow-turn-up fa-rotate-90 text-gray-400 text-xs"></i>
+                                <div class="text-sm text-gray-700">${subtask}</div>
+                            </div>
+                            ${alreadySent ? `
+                                <div class="px-2 py-1 text-xs bg-green-100 text-green-700 rounded border border-green-300 flex items-center gap-1" title="Already sent to JIRA">
+                                    <i class="fas fa-check text-sm"></i>
+                                    <span>Sent</span>
+                                </div>
+                            ` : `
+                                <button onclick="event.stopPropagation(); sendToJira(${task.id}, ${index}, '${task.title.replace(/'/g, "\\'")}', '${subtask.replace(/'/g, "\\'")}')" 
+                                        class="px-2 py-1 text-xs bg-blue-100 hover:bg-blue-200 text-blue-700 rounded border border-blue-300 transition-colors flex items-center gap-1"
+                                        title="Send to JIRA">
+                                    <i class="fab fa-jira text-sm"></i>
+                                    <span>JIRA</span>
+                                </button>
+                            `}
                         </div>
                     </td>
                 `;
@@ -2215,23 +2292,659 @@ window.generateEventSpec = function(taskTitle, subtaskDescription) {
         </div>
     `;
     
-    // TODO: Make API call to generate EventSpec
-    // For now, simulate async operation
+    // Generate feature slug from subtask description
+    const featureSlug = subtaskDescription
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .substring(0, 50);
+    
+    // Create default EventSpec template
+    const eventSpec = {
+        featureSlug: featureSlug,
+        events: [
+            {
+                name: `${featureSlug}_initiated`,
+                required: true,
+                properties: ['customer_id_hash', 'device_id', 'entry_point']
+            },
+            {
+                name: `${featureSlug}_confirmed`,
+                required: true,
+                properties: ['customer_id_hash', 'device_id', 'consent_checked']
+            },
+            {
+                name: `${featureSlug}_succeeded`,
+                required: true,
+                properties: ['customer_id_hash', 'device_id', 'elapsed_ms']
+            },
+            {
+                name: `${featureSlug}_error`,
+                required: true,
+                properties: ['customer_id_hash', 'device_id', 'error_code']
+            }
+        ]
+    };
+    
+    // Simulate async operation
     setTimeout(() => {
         eventSpecContent.innerHTML = `
             <div class="space-y-4">
+                <!-- Context Header -->
                 <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                    <h3 class="font-semibold text-blue-900 mb-2">Task Context</h3>
+                    <h3 class="font-semibold text-blue-900 mb-2">📋 Feature Context</h3>
                     <p class="text-sm text-blue-700"><strong>Task:</strong> ${taskTitle}</p>
                     <p class="text-sm text-blue-700"><strong>Subtask:</strong> ${subtaskDescription}</p>
+                    <p class="text-sm text-blue-700 mt-2"><strong>Feature Slug:</strong> <code class="bg-blue-100 px-2 py-0.5 rounded">${featureSlug}</code></p>
                 </div>
-                <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                    <h3 class="font-semibold text-gray-900 mb-2">EventSpec</h3>
-                    <pre class="text-sm text-gray-700 whitespace-pre-wrap font-mono">EventSpec generation in progress...</pre>
+
+                <!-- EventSpec Details -->
+                <div class="bg-white border border-gray-200 rounded-lg p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-semibold text-gray-900">📊 EventSpec Template</h3>
+                        <div class="flex gap-2">
+                            <button onclick="openPreFlightModal()" class="text-xs px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded border border-blue-700 transition-colors">
+                                <i class="fas fa-vial mr-1"></i>Pre-Flight Test
+                            </button>
+                            <button onclick="copyEventSpec()" class="text-xs px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded border border-gray-300 transition-colors">
+                                <i class="fas fa-copy mr-1"></i>Copy JSON
+                            </button>
+                        </div>
+                    </div>
+                    <pre id="eventspec-json" class="text-xs text-gray-800 whitespace-pre font-mono bg-gray-50 p-3 rounded border border-gray-200 overflow-x-auto">${JSON.stringify(eventSpec, null, 2)}</pre>
+                </div>
+
+                <!-- Required Events Table -->
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="bg-gray-50 px-4 py-3 border-b border-gray-200">
+                        <h3 class="font-semibold text-gray-900">🎯 Required Events</h3>
+                        <p class="text-xs text-gray-600 mt-1">These events enable clean funnel analysis and compliance evidence</p>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-4 py-2 text-left text-xs font-semibold text-gray-700 uppercase">Event Name</th>
+                                    <th class="px-4 py-2 text-left text-xs font-semibold text-gray-700 uppercase">Required Properties</th>
+                                    <th class="px-4 py-2 text-left text-xs font-semibold text-gray-700 uppercase">Purpose</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-100">
+                                ${eventSpec.events.map(event => {
+                                    const purpose = event.name.includes('_initiated') ? 'User starts the feature flow' :
+                                                   event.name.includes('_confirmed') ? 'User confirms action with consent' :
+                                                   event.name.includes('_succeeded') ? 'Feature completes successfully' :
+                                                   event.name.includes('_error') ? 'Feature encounters an error' : 'Custom event';
+                                    return `
+                                        <tr class="hover:bg-gray-50">
+                                            <td class="px-4 py-3">
+                                                <code class="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded">${event.name}</code>
+                                            </td>
+                                            <td class="px-4 py-3">
+                                                <div class="flex flex-wrap gap-1">
+                                                    ${event.properties.map(prop => 
+                                                        `<span class="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded border border-gray-200">${prop}</span>`
+                                                    ).join('')}
+                                                </div>
+                                            </td>
+                                            <td class="px-4 py-3 text-xs text-gray-600">${purpose}</td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Implementation Guide -->
+                <div class="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                    <h3 class="font-semibold text-amber-900 mb-2">⚠️ Pre-Flight Requirements</h3>
+                    <ul class="text-sm text-amber-800 space-y-1 list-disc list-inside">
+                        <li>All events must be emitted in the codebase</li>
+                        <li>All required properties must be present for each event</li>
+                        <li>Common emission patterns: <code class="bg-amber-100 px-1 rounded text-xs">emit()</code>, <code class="bg-amber-100 px-1 rounded text-xs">analytics.track()</code>, <code class="bg-amber-100 px-1 rounded text-xs">logEvent()</code></li>
+                        <li><strong>No tracking = No ship</strong> - Pre-flight must pass before deployment</li>
+                    </ul>
+                </div>
+
+                <!-- Example Implementation -->
+                <div class="bg-white border border-gray-200 rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-900 mb-2">💻 Example Implementation</h3>
+                    <pre class="text-xs text-gray-800 whitespace-pre font-mono bg-gray-50 p-3 rounded border border-gray-200 overflow-x-auto">// Example: JavaScript/TypeScript
+analytics.track('${featureSlug}_initiated', {
+  customer_id_hash: user.idHash,
+  device_id: device.id,
+  entry_point: 'dashboard_button'
+});
+
+// After user confirmation
+analytics.track('${featureSlug}_confirmed', {
+  customer_id_hash: user.idHash,
+  device_id: device.id,
+  consent_checked: true
+});
+
+// On success
+analytics.track('${featureSlug}_succeeded', {
+  customer_id_hash: user.idHash,
+  device_id: device.id,
+  elapsed_ms: performance.now() - startTime
+});
+
+// On error
+analytics.track('${featureSlug}_error', {
+  customer_id_hash: user.idHash,
+  device_id: device.id,
+  error_code: error.code
+});</pre>
                 </div>
             </div>
         `;
-    }, 1500);
+        
+        // Store the EventSpec for later use
+        window.currentEventSpec = eventSpec;
+    }, 800);
+};
+
+// Copy EventSpec JSON to clipboard
+window.copyEventSpec = function() {
+    if (!window.currentEventSpec) return;
+    
+    const json = JSON.stringify(window.currentEventSpec, null, 2);
+    navigator.clipboard.writeText(json).then(() => {
+        // Visual feedback
+        const btn = event.target.closest('button');
+        const originalHTML = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-check mr-1"></i>Copied!';
+        btn.classList.add('bg-green-100', 'text-green-700');
+        
+        setTimeout(() => {
+            btn.innerHTML = originalHTML;
+            btn.classList.remove('bg-green-100', 'text-green-700');
+        }, 2000);
+    }).catch(err => {
+        console.error('Failed to copy:', err);
+    });
+};
+
+// Send subtask to JIRA
+window.sendToJira = function(taskId, subtaskIndex, taskTitle, subtaskDescription) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const jiraKey = `${scenarioId}-${taskId}-${subtaskIndex}`;
+    
+    // Check if already sent
+    if (sentToJira.has(jiraKey)) {
+        alert('⚠️ This subtask has already been sent to JIRA.');
+        return;
+    }
+    
+    console.log('Send to JIRA:', taskId, subtaskIndex, taskTitle, subtaskDescription);
+    
+    // Store the current JIRA context
+    window.currentJiraContext = {
+        taskId,
+        subtaskIndex,
+        taskTitle,
+        subtaskDescription,
+        jiraKey
+    };
+    
+    // Update modal content - only show subtask
+    document.getElementById('jira-subtask-description').textContent = subtaskDescription;
+    
+    // Show modal
+    showModal('jira-modal');
+};
+
+// Confirm send to JIRA
+async function confirmSendToJira() {
+    if (!window.currentJiraContext) return;
+    
+    const { taskId, subtaskIndex, taskTitle, subtaskDescription, jiraKey } = window.currentJiraContext;
+    
+    console.log('Confirming send to JIRA:', taskTitle, subtaskDescription);
+    
+    // Close modal
+    closeModal('jira-modal');
+    
+    // Show loading state
+    const loadingAlert = document.createElement('div');
+    loadingAlert.id = 'jira-loading';
+    loadingAlert.className = 'fixed top-4 right-4 bg-blue-100 border border-blue-300 text-blue-800 px-6 py-4 rounded-lg shadow-lg z-50 flex items-center gap-3';
+    loadingAlert.innerHTML = `
+        <div class="inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
+        <span>Creating JIRA issue...</span>
+    `;
+    document.body.appendChild(loadingAlert);
+    
+    try {
+        // Call the JIRA API
+        const response = await fetch('http://localhost:6001/api/jira/create-issue', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                taskTitle: taskTitle,
+                subtaskDescription: subtaskDescription
+            })
+        });
+        
+        const result = await response.json();
+        
+        // Remove loading indicator
+        document.body.removeChild(loadingAlert);
+        
+        if (result.success) {
+            // Mark as sent to JIRA
+            sentToJira.add(jiraKey);
+            
+            // Re-render the Work Bench tasks to show the updated status
+            renderWorkBenchTasksTable();
+            
+            // Show success message with JIRA link
+            const successDiv = document.createElement('div');
+            successDiv.className = 'fixed top-4 right-4 bg-green-100 border border-green-300 text-green-800 px-6 py-4 rounded-lg shadow-lg z-50';
+            successDiv.innerHTML = `
+                <div class="flex items-start gap-3">
+                    <i class="fas fa-check-circle text-2xl text-green-600"></i>
+                    <div>
+                        <p class="font-semibold mb-1">✅ JIRA Issue Created!</p>
+                        <p class="text-sm mb-2"><strong>${result.issueKey}</strong></p>
+                        <a href="${result.issueUrl}" target="_blank" class="text-sm text-blue-600 hover:text-blue-800 underline">
+                            Open in JIRA <i class="fas fa-external-link-alt text-xs"></i>
+                        </a>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(successDiv);
+            
+            // Auto-remove after 8 seconds
+            setTimeout(() => {
+                if (successDiv.parentNode) {
+                    document.body.removeChild(successDiv);
+                }
+            }, 8000);
+        } else {
+            // Show error message
+            alert(`❌ Failed to create JIRA issue:\n\n${result.error}`);
+        }
+    } catch (error) {
+        // Remove loading indicator
+        if (document.getElementById('jira-loading')) {
+            document.body.removeChild(document.getElementById('jira-loading'));
+        }
+        
+        console.error('Error creating JIRA issue:', error);
+        alert(`❌ Error creating JIRA issue:\n\n${error.message}`);
+    }
+    
+    // Clear context
+    window.currentJiraContext = null;
+}
+
+// Open Pre-Flight Test Modal
+window.openPreFlightModal = function() {
+    if (!window.currentEventSpec) {
+        alert('Please generate an EventSpec first by clicking on a subtask.');
+        return;
+    }
+    
+    // Clear previous results
+    document.getElementById('preflight-code-input').value = '';
+    document.getElementById('preflight-results').classList.add('hidden');
+    
+    showModal('preflight-modal');
+};
+
+// Load Pre-Flight Sample Code
+window.loadPreFlightSample = function(type) {
+    if (!window.currentEventSpec) return;
+    
+    const featureSlug = window.currentEventSpec.featureSlug;
+    const codeInput = document.getElementById('preflight-code-input');
+    
+    if (type === 'passing') {
+        // Sample code with ALL required events and properties
+        codeInput.value = `// Passing sample - All events and properties present
+
+function handleFeature() {
+  const startTime = performance.now();
+  
+  // Event 1: User initiates the feature
+  analytics.track('${featureSlug}_initiated', {
+    customer_id_hash: user.getIdHash(),
+    device_id: device.getId(),
+    entry_point: 'dashboard_button'
+  });
+  
+  // Show confirmation dialog
+  const confirmed = await showConfirmationDialog();
+  
+  if (confirmed) {
+    // Event 2: User confirms with consent
+    analytics.track('${featureSlug}_confirmed', {
+      customer_id_hash: user.getIdHash(),
+      device_id: device.getId(),
+      consent_checked: true
+    });
+    
+    try {
+      // Execute feature logic
+      const result = await executeFeature();
+      
+      // Event 3: Feature succeeded
+      analytics.track('${featureSlug}_succeeded', {
+        customer_id_hash: user.getIdHash(),
+        device_id: device.getId(),
+        elapsed_ms: performance.now() - startTime
+      });
+      
+      return result;
+    } catch (error) {
+      // Event 4: Error occurred
+      analytics.track('${featureSlug}_error', {
+        customer_id_hash: user.getIdHash(),
+        device_id: device.getId(),
+        error_code: error.code
+      });
+      
+      throw error;
+    }
+  }
+}`;
+    } else {
+        // Sample code MISSING consent_checked property in confirmed event
+        codeInput.value = `// Failing sample - Missing 'consent_checked' property
+
+function handleFeature() {
+  const startTime = performance.now();
+  
+  // Event 1: User initiates the feature
+  analytics.track('${featureSlug}_initiated', {
+    customer_id_hash: user.getIdHash(),
+    device_id: device.getId(),
+    entry_point: 'dashboard_button'
+  });
+  
+  // Show confirmation dialog
+  const confirmed = await showConfirmationDialog();
+  
+  if (confirmed) {
+    // Event 2: User confirms - MISSING consent_checked property!
+    analytics.track('${featureSlug}_confirmed', {
+      customer_id_hash: user.getIdHash(),
+      device_id: device.getId()
+      // ❌ Missing: consent_checked property
+    });
+    
+    try {
+      // Execute feature logic
+      const result = await executeFeature();
+      
+      // Event 3: Feature succeeded
+      analytics.track('${featureSlug}_succeeded', {
+        customer_id_hash: user.getIdHash(),
+        device_id: device.getId(),
+        elapsed_ms: performance.now() - startTime
+      });
+      
+      return result;
+    } catch (error) {
+      // Event 4: Error occurred
+      analytics.track('${featureSlug}_error', {
+        customer_id_hash: user.getIdHash(),
+        device_id: device.getId(),
+        error_code: error.code
+      });
+      
+      throw error;
+    }
+  }
+}`;
+    }
+    
+    // Clear previous results
+    document.getElementById('preflight-results').classList.add('hidden');
+};
+
+// Run Pre-Flight Test
+window.runPreFlightTest = function() {
+    const codeInput = document.getElementById('preflight-code-input');
+    const resultsDiv = document.getElementById('preflight-results');
+    const code = codeInput.value.trim();
+    
+    console.log('runPreFlightTest called, code length:', code.length);
+    
+    if (!code) {
+        alert('Please paste some code to test or load a sample.');
+        return;
+    }
+    
+    if (!window.currentEventSpec) {
+        alert('No EventSpec available. Please generate one first.');
+        return;
+    }
+    
+    console.log('Running pre-flight test with EventSpec:', window.currentEventSpec);
+    
+    // Show loading state
+    resultsDiv.innerHTML = `
+        <div class="text-center py-8">
+            <div class="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 mb-3"></div>
+            <p class="text-sm text-gray-600">Scanning code...</p>
+        </div>
+    `;
+    resultsDiv.classList.remove('hidden');
+    
+    // Simulate scanning delay
+    setTimeout(() => {
+        const result = window.scanCodeForEvents(code, window.currentEventSpec);
+        console.log('Scan results:', result);
+        window.displayPreFlightResults(result);
+    }, 1000);
+};
+
+// Scan code for required events and properties
+window.scanCodeForEvents = function(code, eventSpec) {
+    const missing = [];
+    const matches = [];
+    
+    // Common event emission patterns
+    const emissionPatterns = [
+        /analytics\.track\s*\(\s*['"]([^'"]+)['"]\s*,\s*\{([^}]+)\}/g,
+        /emit\s*\(\s*['"]([^'"]+)['"]\s*,\s*\{([^}]+)\}/g,
+        /logEvent\s*\(\s*['"]([^'"]+)['"]\s*,\s*\{([^}]+)\}/g,
+        /mixpanel\.track\s*\(\s*['"]([^'"]+)['"]\s*,\s*\{([^}]+)\}/g,
+        /firebase\.logEvent\s*\(\s*['"]([^'"]+)['"]\s*,\s*\{([^}]+)\}/g
+    ];
+    
+    eventSpec.events.forEach(requiredEvent => {
+        let eventFound = false;
+        let foundProperties = [];
+        let matchLine = 0;
+        
+        // Search for this event in the code
+        for (const pattern of emissionPatterns) {
+            pattern.lastIndex = 0; // Reset regex
+            let match;
+            
+            while ((match = pattern.exec(code)) !== null) {
+                const eventName = match[1];
+                const propertiesBlock = match[2];
+                
+                if (eventName === requiredEvent.name) {
+                    eventFound = true;
+                    
+                    // Calculate line number
+                    const upToMatch = code.substring(0, match.index);
+                    matchLine = upToMatch.split('\n').length;
+                    
+                    // Check which properties are present
+                    requiredEvent.properties.forEach(prop => {
+                        if (propertiesBlock.includes(prop)) {
+                            foundProperties.push(prop);
+                        }
+                    });
+                    
+                    break;
+                }
+            }
+            
+            if (eventFound) break;
+        }
+        
+        // Determine missing properties
+        const missingProperties = requiredEvent.properties.filter(
+            prop => !foundProperties.includes(prop)
+        );
+        
+        if (!eventFound) {
+            missing.push({
+                event: requiredEvent.name,
+                missingProperties: requiredEvent.properties,
+                reason: 'Event not found in code'
+            });
+        } else if (missingProperties.length > 0) {
+            missing.push({
+                event: requiredEvent.name,
+                missingProperties: missingProperties,
+                reason: 'Missing required properties'
+            });
+        } else {
+            matches.push({
+                event: requiredEvent.name,
+                line: matchLine,
+                foundProperties: foundProperties
+            });
+        }
+    });
+    
+    const status = missing.length === 0 ? 'PASS' : 'FAIL';
+    
+    return {
+        status,
+        missing,
+        matches,
+        scanned: {
+            bytes: code.length,
+            durationMs: 150
+        }
+    };
+};
+
+// Display Pre-Flight Test Results
+window.displayPreFlightResults = function(result) {
+    const resultsContent = document.getElementById('preflight-results-content');
+    
+    console.log('Displaying results:', result);
+    
+    const isPassing = result.status === 'PASS';
+    
+    let html = '';
+    
+    // Status Banner - using explicit classes instead of template variables
+    if (isPassing) {
+        html = `
+            <!-- Status Banner -->
+            <div class="bg-green-50 border-2 border-green-200 rounded-lg p-4 mb-4">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-check-circle text-3xl text-green-600"></i>
+                    <div class="flex-1">
+                        <h3 class="font-bold text-green-900 text-lg">${result.status}</h3>
+                        <p class="text-sm text-green-700">
+                            All required events and properties found! ✨
+                        </p>
+                        <p class="text-xs text-green-600 mt-1">
+                            Scanned ${result.scanned.bytes} bytes in ${result.scanned.durationMs}ms
+                        </p>
+                    </div>
+                </div>
+            </div>
+        `;
+    } else {
+        html = `
+            <!-- Status Banner -->
+            <div class="bg-red-50 border-2 border-red-200 rounded-lg p-4 mb-4">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-times-circle text-3xl text-red-600"></i>
+                    <div class="flex-1">
+                        <h3 class="font-bold text-red-900 text-lg">${result.status}</h3>
+                        <p class="text-sm text-red-700">
+                            Some events or properties are missing. Fix them before shipping.
+                        </p>
+                        <p class="text-xs text-red-600 mt-1">
+                            Scanned ${result.scanned.bytes} bytes in ${result.scanned.durationMs}ms
+                        </p>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    
+    // Missing events/properties table
+    if (result.missing.length > 0) {
+        html += `
+            <div class="bg-red-50 border border-red-200 rounded-lg p-4 mb-4">
+                <h3 class="font-semibold text-red-900 mb-3 flex items-center gap-2">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    Missing Requirements
+                </h3>
+                <div class="space-y-2">
+                    ${result.missing.map(item => `
+                        <div class="bg-white border border-red-200 rounded p-3">
+                            <div class="font-medium text-red-900 text-sm mb-1">
+                                <code class="bg-red-100 px-2 py-0.5 rounded">${item.event}</code>
+                            </div>
+                            <div class="text-xs text-red-700 mb-2">${item.reason}</div>
+                            <div class="flex flex-wrap gap-1">
+                                ${item.missingProperties.map(prop => 
+                                    `<span class="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded border border-red-300">${prop}</span>`
+                                ).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+    
+    // Matches table
+    if (result.matches.length > 0) {
+        html += `
+            <div class="bg-green-50 border border-green-200 rounded-lg p-4">
+                <h3 class="font-semibold text-green-900 mb-3 flex items-center gap-2">
+                    <i class="fas fa-check"></i>
+                    Found Events (${result.matches.length})
+                </h3>
+                <div class="space-y-2">
+                    ${result.matches.map(item => `
+                        <div class="bg-white border border-green-200 rounded p-3">
+                            <div class="flex items-center justify-between mb-2">
+                                <code class="text-sm bg-green-100 text-green-800 px-2 py-0.5 rounded">${item.event}</code>
+                                <span class="text-xs text-green-600">Line ${item.line}</span>
+                            </div>
+                            <div class="flex flex-wrap gap-1">
+                                ${item.foundProperties.map(prop => 
+                                    `<span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded border border-green-300">${prop}</span>`
+                                ).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+    
+    console.log('Setting results HTML, length:', html.length);
+    resultsContent.innerHTML = html;
+    
+    // Close the test modal and show results modal
+    closeModal('preflight-modal');
+    showModal('preflight-results-modal');
+    
+    console.log('Results modal displayed');
 };
 
 // Toggle task expand/collapse
