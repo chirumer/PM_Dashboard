@@ -7,6 +7,11 @@ let dataSources = []; // Data sources per scenario
 let uploadedFiles = [];
 let visualizations = []; // Visualizations per scenario
 let chatMessages = []; // Chat messages per scenario
+let analysisChatMessages = []; // Analysis chat messages per scenario
+let tasks = []; // Tasks per scenario
+let currentEditingTaskId = null;
+let pendingTasksFromAI = null; // Temporarily store AI-generated tasks for approval
+let expandedTasks = new Set(); // Track which tasks are expanded
 
 // DOM Elements - will be initialized after DOM loads
 let landingPage, createWorkItemBox, dialogOverlay, dialogContent;
@@ -396,6 +401,37 @@ function navigateToPage(targetPage) {
         visualizationBench.classList.add('slide-left');
         analysisBench.classList.add('active');
         analysisBench.classList.remove('translate-x-full');
+        
+        // Print all metadata to console
+        console.log('=== Analysis Bench - All Visualization Metadata ===');
+        visualizations.forEach((viz, index) => {
+            console.log(`\nVisualization ${index + 1} (ID: ${viz.id}):`);
+            console.log(`Description: ${viz.description}`);
+            console.log(`Type: ${viz.type}`);
+            console.log('Metadata:', viz.metadata);
+        });
+        console.log('=== End of Metadata ===\n');
+        
+        // Render visualizations in analysis bench
+        renderAnalysisVisualizationsTable();
+        
+        // Render tasks and analysis chat
+        renderTasksTable();
+        renderAnalysisChatMessages();
+        
+        // Auto-generate task suggestions if there are visualizations and no existing analysis chat
+        const scenarioId = scenarios[currentScenarioIndex]?.id;
+        if (scenarioId) {
+            const vizList = visualizations[scenarioId] || [];
+            const existingMessages = analysisChatMessages[scenarioId] || [];
+            
+            if (vizList.length > 0 && existingMessages.length === 0) {
+                // Automatically trigger task generation
+                setTimeout(() => {
+                    autoGenerateTaskSuggestions();
+                }, 500);
+            }
+        }
     } else {
         // Moving from analysis to visualization
         analysisBench.classList.remove('active');
@@ -1436,12 +1472,14 @@ async function handleAIResponse(userMessage) {
                 id: Date.now(),
                 description: data.visualization.description,
                 type: data.visualization.type,
-                data: data.visualization.data || {}
+                data: data.visualization.data || {},
+                metadata: data.visualization.metadata || {}  // Include metadata
             };
             
             console.log('Adding visualization to scenario:', scenarioId, viz);
             visualizations[scenarioId].push(viz);
             renderVisualizationsTable();
+            renderAnalysisVisualizationsTable();  // Update analysis bench too
         }
         
         // Add AI response to chat
@@ -1579,12 +1617,13 @@ function renderVisualizationsTable() {
                 
                 // Determine if it's a chart or CSV based on filename or chart_type
                 const isChart = viz.data.chart_type === 'pie' || viz.data.filename?.endsWith('.png');
+                const sqlQuery = viz.data.sql_query || '';
                 
                 clickRow.innerHTML = `
                     <td colspan="3" class="px-4 pb-3 pt-1">
                         <div class="flex items-center justify-center">
                             <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
-                            <a href="javascript:void(0)" onclick="viewVisualization('${downloadUrl}', ${isChart}, '${viz.data.filename}')" class="px-3 text-xs text-blue-600 hover:text-blue-800 hover:underline italic cursor-pointer transition-all">Click to View</a>
+                            <a href="javascript:void(0)" onclick="viewVisualization('${downloadUrl}', ${isChart}, '${viz.data.filename}', \`${sqlQuery.replace(/`/g, '\\`')}\`)" class="px-3 text-xs text-blue-600 hover:text-blue-800 hover:underline italic cursor-pointer transition-all">Click to View</a>
                             <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
                         </div>
                     </td>
@@ -1593,6 +1632,94 @@ function renderVisualizationsTable() {
                 tbody.appendChild(clickRow);
             } else {
                 tbody.appendChild(row);
+            }
+        });
+    }
+}
+
+// Render visualizations table in Analysis Bench
+function renderAnalysisVisualizationsTable() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const tbody = document.getElementById('analysis-visualizations-table-body');
+    const emptyState = document.getElementById('analysis-visualizations-empty');
+    
+    if (!tbody || !scenarioId) return;
+    
+    const vizList = visualizations[scenarioId] || [];
+    
+    console.log('Rendering analysis visualizations for scenario:', scenarioId, 'Count:', vizList.length);
+    
+    tbody.innerHTML = '';
+    
+    if (vizList.length === 0) {
+        emptyState?.classList.remove('hidden');
+    } else {
+        emptyState?.classList.add('hidden');
+        
+        vizList.forEach(viz => {
+            const row = document.createElement('tr');
+            row.className = 'hover:bg-purple-50 transition-colors';
+            
+            // Determine type icon and name
+            let typeIcon, typeName;
+            if (viz.type === 'graph') {
+                typeIcon = '<i class="fas fa-chart-line"></i>';
+                typeName = 'Graph';
+            } else if (viz.type === 'calculation') {
+                typeIcon = '<i class="fas fa-calculator"></i>';
+                typeName = 'Calculation';
+            } else if (viz.type === 'file') {
+                typeIcon = '<i class="fas fa-file-csv"></i>';
+                typeName = 'File';
+            } else {
+                typeIcon = '<i class="fas fa-file-excel"></i>';
+                typeName = viz.type.charAt(0).toUpperCase() + viz.type.slice(1);
+            }
+            
+            row.innerHTML = `
+                <td class="px-4 py-3 text-sm text-gray-900 align-top">${viz.description}</td>
+                <td class="px-4 py-3 text-sm text-gray-600 align-top">
+                    <span class="inline-flex items-center gap-1">
+                        <span>${typeIcon}</span>
+                        <span>${typeName}</span>
+                    </span>
+                </td>
+                <td class="px-4 py-3 text-sm align-top">
+                    <div class="flex items-center gap-2">
+                        <button onclick="viewMetadata(${viz.id})" class="text-purple-600 hover:text-purple-800 transition-colors" title="View Metadata">
+                            <i class="fas fa-info-circle"></i>
+                        </button>
+                        <button onclick="editVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Edit">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button onclick="deleteVisualization(${viz.id})" class="text-red-600 hover:text-red-800 transition-colors" title="Delete">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                </td>
+            `;
+            
+            tbody.appendChild(row);
+            
+            // Add click to view section if it's a file
+            if (viz.type === 'file' && viz.data?.download_url) {
+                const downloadUrl = `http://localhost:6001${viz.data.download_url}`;
+                const clickRow = document.createElement('tr');
+                clickRow.className = '';
+                
+                const isChart = viz.data.chart_type === 'pie' || viz.data.filename?.endsWith('.png');
+                const sqlQuery = viz.data.sql_query || '';
+                
+                clickRow.innerHTML = `
+                    <td colspan="3" class="px-4 pb-3 pt-1">
+                        <div class="flex items-center justify-center">
+                            <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                            <a href="javascript:void(0)" onclick="viewVisualization('${downloadUrl}', ${isChart}, '${viz.data.filename}', \`${sqlQuery.replace(/`/g, '\\`')}\`)" class="px-3 text-xs text-blue-600 hover:text-blue-800 hover:underline italic cursor-pointer transition-all">Click to View</a>
+                            <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(clickRow);
             }
         });
     }
@@ -1704,19 +1831,31 @@ setTimeout(() => {
     setupChatInterface();
     setupEditVisualizationModal();
     setupViewModals();
+    setupTaskModal();
+    setupAnalysisChat();
 }, 100);
 
 // View visualization function (chart or CSV)
-window.viewVisualization = async function(downloadUrl, isChart, filename) {
+window.viewVisualization = async function(downloadUrl, isChart, filename, sqlQuery = '') {
     if (isChart) {
         // Show chart modal - use view endpoint for inline display
         const viewUrl = downloadUrl.replace('/api/download/', '/api/view/');
         const chartImage = document.getElementById('chart-image');
         const downloadBtn = document.getElementById('download-chart-btn');
+        const sqlQueryContainer = document.getElementById('chart-sql-query');
+        const sqlQueryPre = sqlQueryContainer.querySelector('pre');
         
         chartImage.src = viewUrl;
         downloadBtn.href = downloadUrl;
         downloadBtn.download = filename;
+        
+        // Show SQL query if available
+        if (sqlQuery && sqlQuery.trim()) {
+            sqlQueryPre.textContent = sqlQuery;
+            sqlQueryContainer.classList.remove('hidden');
+        } else {
+            sqlQueryContainer.classList.add('hidden');
+        }
         
         showModal('view-chart-modal');
     } else {
@@ -1769,6 +1908,27 @@ window.viewVisualization = async function(downloadUrl, isChart, filename) {
     }
 };
 
+// View metadata function
+window.viewMetadata = function(vizId) {
+    const viz = visualizations.find(v => v.id === vizId);
+    
+    if (!viz) {
+        showNotification('Visualization not found', 'error');
+        return;
+    }
+    
+    const metadataContent = document.getElementById('metadata-content');
+    
+    if (viz.metadata && Object.keys(viz.metadata).length > 0) {
+        // Format JSON with indentation
+        metadataContent.textContent = JSON.stringify(viz.metadata, null, 2);
+    } else {
+        metadataContent.textContent = '{\n  "message": "No metadata available for this visualization"\n}';
+    }
+    
+    showModal('view-metadata-modal');
+};
+
 // Setup view modals
 function setupViewModals() {
     // Chart modal
@@ -1798,7 +1958,618 @@ function setupViewModals() {
         if (e.key === 'Escape') {
             closeModal('view-chart-modal');
             closeModal('view-csv-modal');
+            closeModal('view-metadata-modal');
+            closeModal('task-modal');
+            closeModal('approve-tasks-modal');
         }
     });
+    
+    // Metadata modal
+    const closeMetadataModal = document.getElementById('close-metadata-modal');
+    const closeMetadataBtn = document.getElementById('close-metadata-btn');
+    const copyMetadataBtn = document.getElementById('copy-metadata-btn');
+    
+    if (closeMetadataModal) {
+        closeMetadataModal.addEventListener('click', () => closeModal('view-metadata-modal'));
+    }
+    if (closeMetadataBtn) {
+        closeMetadataBtn.addEventListener('click', () => closeModal('view-metadata-modal'));
+    }
+    if (copyMetadataBtn) {
+        copyMetadataBtn.addEventListener('click', () => {
+            const metadataContent = document.getElementById('metadata-content');
+            if (metadataContent) {
+                navigator.clipboard.writeText(metadataContent.textContent).then(() => {
+                    const originalText = copyMetadataBtn.innerHTML;
+                    copyMetadataBtn.innerHTML = '<i class="fas fa-check mr-2"></i>Copied!';
+                    setTimeout(() => {
+                        copyMetadataBtn.innerHTML = originalText;
+                    }, 2000);
+                }).catch(err => {
+                    console.error('Failed to copy metadata:', err);
+                    alert('Failed to copy metadata to clipboard');
+                });
+            }
+        });
+    }
+}
+
+// ===== TASK MANAGEMENT =====
+
+// Render tasks table
+function renderTasksTable() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const tbody = document.getElementById('tasks-table-body');
+    const emptyState = document.getElementById('tasks-empty');
+    
+    if (!tbody || !scenarioId) return;
+    
+    const taskList = tasks[scenarioId] || [];
+    
+    tbody.innerHTML = '';
+    
+    if (taskList.length === 0) {
+        emptyState.classList.remove('hidden');
+        return;
+    }
+    
+    emptyState.classList.add('hidden');
+    
+    taskList.forEach(task => {
+        // High-level task row
+        const row = document.createElement('tr');
+        row.className = 'bg-white hover:bg-gray-50';
+        
+        const hasSubtasks = task.subtasks && task.subtasks.length > 0;
+        const isExpanded = expandedTasks.has(task.id);
+        
+        row.innerHTML = `
+            <td class="px-4 py-3">
+                <div class="flex items-center gap-2">
+                    ${hasSubtasks ? `
+                        <button onclick="toggleTaskExpand(${task.id})" class="text-gray-500 hover:text-gray-700">
+                            <i class="fas fa-chevron-${isExpanded ? 'down' : 'right'}"></i>
+                        </button>
+                    ` : '<span class="w-4"></span>'}
+                    <div class="flex-1">
+                        <div class="text-sm font-medium text-gray-900">${task.title}</div>
+                        ${hasSubtasks ? `<div class="text-xs text-gray-500 mt-0.5">${task.subtasks.length} subtask${task.subtasks.length > 1 ? 's' : ''}</div>` : ''}
+                    </div>
+                </div>
+            </td>
+            <td class="px-4 py-3">
+                <div class="flex gap-2">
+                    <button onclick="editTask(${task.id}, false)" class="text-blue-600 hover:text-blue-800" title="Edit">
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    <button onclick="deleteTask(${task.id})" class="text-red-600 hover:text-red-800" title="Delete">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </td>
+        `;
+        
+        tbody.appendChild(row);
+        
+        // Subtasks rows (if expanded)
+        if (hasSubtasks && isExpanded) {
+            task.subtasks.forEach((subtask, index) => {
+                const subtaskRow = document.createElement('tr');
+                subtaskRow.className = 'bg-gray-50 hover:bg-gray-100';
+                
+                subtaskRow.innerHTML = `
+                    <td class="px-4 py-2 pl-12">
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-arrow-turn-up fa-rotate-90 text-gray-400 text-xs"></i>
+                            <div class="text-sm text-gray-700">${subtask}</div>
+                        </div>
+                    </td>
+                    <td class="px-4 py-2">
+                        <button onclick="editSubtask(${task.id}, ${index})" class="text-blue-600 hover:text-blue-800 text-sm" title="Edit subtask">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                    </td>
+                `;
+                
+                tbody.appendChild(subtaskRow);
+            });
+        }
+    });
+}
+
+// Toggle task expand/collapse
+window.toggleTaskExpand = function(taskId) {
+    if (expandedTasks.has(taskId)) {
+        expandedTasks.delete(taskId);
+    } else {
+        expandedTasks.add(taskId);
+    }
+    renderTasksTable();
+};
+
+// Edit task (high-level or subtask)
+window.editTask = function(taskId, isSubtask = false) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const task = tasks[scenarioId].find(t => t.id === taskId);
+    if (!task) return;
+    
+    currentEditingTaskId = taskId;
+    document.getElementById('task-modal-title').textContent = 'Edit Task';
+    document.getElementById('task-description').value = task.title;
+    showModal('task-modal');
+};
+
+// Edit subtask
+window.editSubtask = function(taskId, subtaskIndex) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const task = tasks[scenarioId].find(t => t.id === taskId);
+    if (!task || !task.subtasks || !task.subtasks[subtaskIndex]) return;
+    
+    const subtaskText = prompt('Edit subtask:', task.subtasks[subtaskIndex]);
+    if (subtaskText !== null && subtaskText.trim()) {
+        task.subtasks[subtaskIndex] = subtaskText.trim();
+        renderTasksTable();
+        showNotification('Subtask updated successfully', 'success');
+    }
+};
+
+// Save task
+function saveTask() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const description = document.getElementById('task-description').value.trim();
+    
+    if (!description) {
+        showNotification('Please enter a task description', 'error');
+        return;
+    }
+    
+    if (!tasks[scenarioId]) {
+        tasks[scenarioId] = [];
+    }
+    
+    if (currentEditingTaskId !== null) {
+        // Edit existing task
+        const task = tasks[scenarioId].find(t => t.id === currentEditingTaskId);
+        if (task) {
+            task.title = description;
+            showNotification('Task updated successfully', 'success');
+        }
+    }
+    
+    renderTasksTable();
+    closeModal('task-modal');
+}
+
+// Delete task
+window.deleteTask = function(taskId) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    if (confirm('Are you sure you want to delete this task and all its subtasks?')) {
+        tasks[scenarioId] = tasks[scenarioId].filter(t => t.id !== taskId);
+        expandedTasks.delete(taskId);
+        renderTasksTable();
+        showNotification('Task deleted successfully', 'success');
+    }
+};
+
+// ===== ANALYSIS CHAT =====
+
+// Auto-generate task suggestions on page load
+async function autoGenerateTaskSuggestions() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const vizList = visualizations[scenarioId] || [];
+    if (vizList.length === 0) return;
+    
+    // Initialize chat messages for scenario if needed
+    if (!analysisChatMessages[scenarioId]) {
+        analysisChatMessages[scenarioId] = [];
+    }
+    
+    // Show typing indicator
+    const messagesContainer = document.getElementById('analysis-chat-messages');
+    const typingDiv = document.createElement('div');
+    typingDiv.className = 'flex items-start gap-3 typing-indicator';
+    typingDiv.innerHTML = `
+        <div class="w-8 h-8 rounded-full bg-purple-100 flex items-center justify-center flex-shrink-0">
+            <i class="fas fa-robot text-purple-600 text-sm"></i>
+        </div>
+        <div class="flex-1 bg-gray-100 rounded-lg p-3">
+            <div class="text-sm text-gray-600">Analyzing your visualizations...</div>
+        </div>
+    `;
+    messagesContainer.appendChild(typingDiv);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    
+    try {
+        // Build detailed context with visualization metadata
+        let contextMessage = 'Based on the following visualizations, suggest high-level tasks with subtasks. For each task, explain which visualization(s) it relates to and why.\n\nVisualizations:\n';
+        
+        vizList.forEach((viz, index) => {
+            contextMessage += `\n${index + 1}. "${viz.description}" (Type: ${viz.type})`;
+            if (viz.metadata && Object.keys(viz.metadata).length > 0) {
+                if (viz.metadata.user_query) {
+                    contextMessage += `\n   Original Query: ${viz.metadata.user_query}`;
+                }
+                if (viz.metadata.sql_query) {
+                    contextMessage += `\n   SQL Query: ${viz.metadata.sql_query}`;
+                }
+                if (viz.metadata.chart_data) {
+                    contextMessage += `\n   Chart Data: ${JSON.stringify(viz.metadata.chart_data)}`;
+                }
+            }
+        });
+        
+        contextMessage += '\n\nPlease provide:\n1. A conversational explanation of what you see in these visualizations\n2. Specific correlations between each suggested task and the relevant visualization(s)\n3. A JSON array of tasks at the end in this format: [{"title": "Task name", "subtasks": ["subtask 1", "subtask 2"], "source": "Visualization #X: description"}]';
+        
+        // Send to Analysis Assistant endpoint
+        const response = await fetch('http://localhost:6001/api/analysis-chat', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ message: contextMessage })
+        });
+        
+        const data = await response.json();
+        
+        // Remove typing indicator
+        messagesContainer.removeChild(typingDiv);
+        
+        // Try to extract JSON tasks from response
+        const extractedTasks = extractTasksFromResponse(data.response);
+        
+        // Remove JSON from the response text before displaying
+        let displayResponse = data.response;
+        if (extractedTasks) {
+            // Remove the JSON array from the response
+            displayResponse = data.response.replace(/\[[\s\S]*?\{[\s\S]*?"title"[\s\S]*?\}[\s\S]*?\]/g, '').trim();
+        }
+        
+        // Add AI response (without JSON)
+        analysisChatMessages[scenarioId].push({
+            role: 'assistant',
+            content: displayResponse,
+            timestamp: new Date().toISOString(),
+            hasTasks: extractedTasks !== null
+        });
+        
+        renderAnalysisChatMessages();
+        
+        // If tasks were found, show approval modal
+        if (extractedTasks && extractedTasks.length > 0) {
+            pendingTasksFromAI = extractedTasks;
+            showTaskApprovalModal(extractedTasks);
+        }
+        
+    } catch (error) {
+        console.error('Error auto-generating task suggestions:', error);
+        if (messagesContainer.contains(typingDiv)) {
+            messagesContainer.removeChild(typingDiv);
+        }
+        // Add error message to chat
+        analysisChatMessages[scenarioId].push({
+            role: 'assistant',
+            content: 'I\'m ready to help analyze your visualizations. Just ask me to generate tasks or answer any questions!',
+            timestamp: new Date().toISOString()
+        });
+        renderAnalysisChatMessages();
+    }
+}
+
+// Send analysis chat message
+async function sendAnalysisChatMessage() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const input = document.getElementById('analysis-chat-input');
+    const message = input.value.trim();
+    
+    if (!message) return;
+    
+    // Initialize chat messages for scenario if needed
+    if (!analysisChatMessages[scenarioId]) {
+        analysisChatMessages[scenarioId] = [];
+    }
+    
+    // Add user message
+    analysisChatMessages[scenarioId].push({
+        role: 'user',
+        content: message,
+        timestamp: new Date().toISOString()
+    });
+    
+    renderAnalysisChatMessages();
+    input.value = '';
+    
+    // Show typing indicator
+    const messagesContainer = document.getElementById('analysis-chat-messages');
+    const typingDiv = document.createElement('div');
+    typingDiv.className = 'flex items-start gap-3 typing-indicator';
+    typingDiv.innerHTML = `
+        <div class="w-8 h-8 rounded-full bg-purple-100 flex items-center justify-center flex-shrink-0">
+            <i class="fas fa-robot text-purple-600 text-sm"></i>
+        </div>
+        <div class="flex-1 bg-gray-100 rounded-lg p-3">
+            <div class="text-sm text-gray-600">Analyzing visualizations...</div>
+        </div>
+    `;
+    messagesContainer.appendChild(typingDiv);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    
+    try {
+        // Build context with all visualization metadata
+        const vizList = visualizations[scenarioId] || [];
+        let contextMessage = message;
+        
+        // Check if user is asking for task generation
+        const isTaskRequest = /generate|suggest|create|give me|show me.*task/i.test(message);
+        
+        if (isTaskRequest && vizList.length > 0) {
+            contextMessage += '\n\nVisualization Metadata:\n';
+            vizList.forEach((viz, index) => {
+                contextMessage += `\n${index + 1}. ${viz.description} (${viz.type})`;
+                if (viz.metadata && Object.keys(viz.metadata).length > 0) {
+                    contextMessage += `\n   Metadata: ${JSON.stringify(viz.metadata)}`;
+                }
+            });
+            contextMessage += '\n\nPlease analyze the visualizations and suggest a JSON list of high-level tasks with subtasks. Format: [{"title": "Task name", "subtasks": ["subtask 1", "subtask 2"]}]';
+        }
+        
+        // Send to Analysis Assistant endpoint
+        const response = await fetch('http://localhost:6001/api/analysis-chat', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ message: contextMessage })
+        });
+        
+        const data = await response.json();
+        
+        // Remove typing indicator
+        messagesContainer.removeChild(typingDiv);
+        
+        // Try to extract JSON tasks from response
+        let extractedTasks = null;
+        if (isTaskRequest) {
+            extractedTasks = extractTasksFromResponse(data.response);
+        }
+        
+        // Remove JSON from the response text before displaying
+        let displayResponse = data.response;
+        if (extractedTasks) {
+            // Remove the JSON array from the response
+            displayResponse = data.response.replace(/\[[\s\S]*?\{[\s\S]*?"title"[\s\S]*?\}[\s\S]*?\]/g, '').trim();
+        }
+        
+        // Add AI response (without JSON)
+        analysisChatMessages[scenarioId].push({
+            role: 'assistant',
+            content: displayResponse,
+            timestamp: new Date().toISOString(),
+            hasTasks: extractedTasks !== null
+        });
+        
+        renderAnalysisChatMessages();
+        
+        // If tasks were found, show approval modal
+        if (extractedTasks && extractedTasks.length > 0) {
+            pendingTasksFromAI = extractedTasks;
+            showTaskApprovalModal(extractedTasks);
+        }
+        
+    } catch (error) {
+        console.error('Error sending analysis chat message:', error);
+        messagesContainer.removeChild(typingDiv);
+        showNotification('Error communicating with AI', 'error');
+    }
+}
+
+// Extract tasks from AI response
+function extractTasksFromResponse(responseText) {
+    try {
+        // Log the response for debugging
+        console.log('Attempting to extract tasks from response:', responseText);
+        
+        // Try multiple patterns to find JSON array
+        // Pattern 1: Look for array with curly braces
+        let jsonMatch = responseText.match(/\[\s*\{[\s\S]*?\}\s*\]/);
+        
+        if (jsonMatch) {
+            console.log('Found JSON match:', jsonMatch[0]);
+            const tasksArray = JSON.parse(jsonMatch[0]);
+            // Validate structure
+            if (Array.isArray(tasksArray) && tasksArray.length > 0 && tasksArray.every(t => t.title)) {
+                console.log('Successfully extracted tasks:', tasksArray);
+                return tasksArray;
+            }
+        }
+        
+        console.log('No valid JSON array found in response');
+    } catch (e) {
+        console.error('Failed to extract tasks from response:', e);
+        console.error('Response text was:', responseText);
+    }
+    return null;
+}
+
+// Show task approval modal
+function showTaskApprovalModal(tasks) {
+    const container = document.getElementById('pending-tasks-list');
+    container.innerHTML = '';
+    
+    tasks.forEach((task, index) => {
+        const taskDiv = document.createElement('div');
+        taskDiv.className = 'border border-gray-200 rounded-lg p-4 bg-white';
+        
+        let subtasksHTML = '';
+        if (task.subtasks && task.subtasks.length > 0) {
+            subtasksHTML = `
+                <ul class="mt-2 ml-6 space-y-1">
+                    ${task.subtasks.map(st => `<li class="text-sm text-gray-600 flex items-start gap-2"><i class="fas fa-arrow-turn-up fa-rotate-90 text-gray-400 text-xs mt-1"></i><span>${st}</span></li>`).join('')}
+                </ul>
+            `;
+        }
+        
+        let sourceHTML = '';
+        if (task.source) {
+            sourceHTML = `
+                <div class="mt-2 pt-2 border-t border-gray-200">
+                    <div class="text-xs text-gray-500 flex items-start gap-1">
+                        <i class="fas fa-link mt-0.5"></i>
+                        <span>${task.source}</span>
+                    </div>
+                </div>
+            `;
+        }
+        
+        taskDiv.innerHTML = `
+            <div class="flex items-start gap-3">
+                <div class="flex-1">
+                    <div class="font-medium text-gray-900">${task.title}</div>
+                    ${subtasksHTML}
+                    ${sourceHTML}
+                </div>
+            </div>
+        `;
+        
+        container.appendChild(taskDiv);
+    });
+    
+    showModal('approve-tasks-modal');
+}
+
+// Approve tasks
+function approveTasks() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId || !pendingTasksFromAI) return;
+    
+    if (!tasks[scenarioId]) {
+        tasks[scenarioId] = [];
+    }
+    
+    pendingTasksFromAI.forEach(task => {
+        tasks[scenarioId].push({
+            id: Date.now() + Math.random(),
+            title: task.title,
+            subtasks: task.subtasks || [],
+            source: task.source || '',
+            createdAt: new Date().toISOString()
+        });
+    });
+    
+    pendingTasksFromAI = null;
+    renderTasksTable();
+    closeModal('approve-tasks-modal');
+    showNotification('Tasks added successfully!', 'success');
+}
+
+// Reject tasks
+function rejectTasks() {
+    pendingTasksFromAI = null;
+    closeModal('approve-tasks-modal');
+    showNotification('Tasks rejected', 'info');
+}
+
+// Render analysis chat messages
+function renderAnalysisChatMessages() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const container = document.getElementById('analysis-chat-messages');
+    
+    if (!container || !scenarioId) return;
+    
+    const messages = analysisChatMessages[scenarioId] || [];
+    
+    if (messages.length === 0) {
+        container.innerHTML = `
+            <div class="text-sm text-gray-500 text-center py-4">
+                Ask questions about your visualizations and data...
+            </div>
+        `;
+        return;
+    }
+    
+    container.innerHTML = '';
+    
+    messages.forEach(msg => {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'flex items-start gap-3';
+        
+        if (msg.role === 'user') {
+            messageDiv.innerHTML = `
+                <div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-user text-blue-600 text-sm"></i>
+                </div>
+                <div class="flex-1 bg-blue-50 rounded-lg p-3">
+                    <div class="text-sm text-gray-900">${msg.content}</div>
+                </div>
+            `;
+        } else {
+            messageDiv.innerHTML = `
+                <div class="w-8 h-8 rounded-full bg-purple-100 flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-robot text-purple-600 text-sm"></i>
+                </div>
+                <div class="flex-1 bg-gray-100 rounded-lg p-3">
+                    <div class="text-sm text-gray-900">${msg.content}</div>
+                </div>
+            `;
+        }
+        
+        container.appendChild(messageDiv);
+    });
+    
+    container.scrollTop = container.scrollHeight;
+}
+
+// Setup task modal
+function setupTaskModal() {
+    const saveTaskBtn = document.getElementById('save-task');
+    const cancelTaskBtn = document.getElementById('cancel-task');
+    const approveTasksBtn = document.getElementById('approve-tasks');
+    const rejectTasksBtn = document.getElementById('reject-tasks');
+    
+    if (saveTaskBtn) {
+        saveTaskBtn.addEventListener('click', saveTask);
+    }
+    
+    if (cancelTaskBtn) {
+        cancelTaskBtn.addEventListener('click', () => closeModal('task-modal'));
+    }
+    
+    if (approveTasksBtn) {
+        approveTasksBtn.addEventListener('click', approveTasks);
+    }
+    
+    if (rejectTasksBtn) {
+        rejectTasksBtn.addEventListener('click', rejectTasks);
+    }
+}
+
+// Setup analysis chat
+function setupAnalysisChat() {
+    const sendBtn = document.getElementById('analysis-send-chat-btn');
+    const input = document.getElementById('analysis-chat-input');
+    
+    if (sendBtn) {
+        sendBtn.addEventListener('click', sendAnalysisChatMessage);
+    }
+    
+    if (input) {
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendAnalysisChatMessage();
+            }
+        });
+    }
 }
 

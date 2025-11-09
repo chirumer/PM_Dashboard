@@ -141,6 +141,30 @@ def process_chat():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/analysis-chat', methods=['POST'])
+def process_analysis_chat():
+    """Process chat messages from the Analysis Assistant (supports task generation)"""
+    try:
+        data = request.json
+        user_message = data.get('message', '')
+        
+        if not user_message:
+            return jsonify({'error': 'No message provided'}), 400
+        
+        # Get database schema context
+        db_schema_content = get_database_schema_context()
+        
+        # Generate AI response for analysis context
+        response = generate_analysis_ai_response(user_message, db_schema_content)
+        
+        return jsonify({
+            'response': response,
+            'timestamp': datetime.now().isoformat()
+        })
+    
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/api/visualizations', methods=['GET'])
 def get_visualizations():
     """Get all visualizations"""
@@ -550,7 +574,8 @@ Generate a very brief description of what the user asked for (5-8 words maximum)
                 'rows': len(results),
                 'columns': len(column_names),
                 'sql_query': sql_query
-            }
+            },
+            'metadata': {}  # No metadata for CSV files
         }
         
         visualizations.append(visualization)
@@ -720,6 +745,11 @@ Convert this data into JSON format for a pie chart. Use the first column as labe
                 'download_url': f'/api/download/{filename}',
                 'chart_type': 'pie',
                 'sql_query': sql_query
+            },
+            'metadata': {
+                'user_query': message,
+                'chart_data': chart_data,
+                'sql_query': sql_query
             }
         }
         
@@ -768,6 +798,55 @@ def create_pie_chart(chart_data):
     print(f"Pie chart saved to: {filepath}")
     return filename
 
+def generate_analysis_ai_response(message, db_schema_content=""):
+    """Generate an AI response for Analysis Assistant (optimized for task generation and analysis)"""
+    try:
+        # Build the system message for Analysis Assistant
+        system_message = """You are an Analysis Assistant helping users analyze their data visualizations and generate actionable tasks.
+
+Your capabilities:
+1. Analyze visualization metadata (SQL queries, chart data, user queries)
+2. Generate high-level tasks with subtasks based on visualizations
+
+When asked to generate/suggest tasks:
+- Provide a brief conversational explanation (2-3 sentences max) about what you observed
+- Then on a NEW LINE, provide the JSON array starting with [ and ending with ]
+- The JSON must be valid and properly formatted
+- Format: [{"title": "Task title", "subtasks": ["subtask 1", "subtask 2"], "source": "Visualization #X: description - brief explanation"}]
+- Do NOT add any text after the JSON array
+
+For general questions (not task generation):
+- Be concise and brief (2-3 sentences)
+- Answer directly without lengthy explanations
+
+Be concise, insightful, and actionable."""
+
+        # Build the user message with context
+        user_message_with_context = message
+        if db_schema_content:
+            user_message_with_context = f"""Database Schema Context:
+{db_schema_content}
+
+{message}"""
+        
+        # Call Azure OpenAI
+        response = azure_client.chat.completions.create(
+            model=AZURE_DEPLOYMENT,
+            messages=[
+                {"role": "system", "content": system_message},
+                {"role": "user", "content": user_message_with_context}
+            ],
+            temperature=0.7,
+            max_tokens=1500
+        )
+        
+        ai_response = response.choices[0].message.content
+        return ai_response
+        
+    except Exception as e:
+        print(f"Error calling Azure OpenAI for analysis: {e}")
+        return "I'm ready to help analyze your visualizations and generate tasks. Please share details about your visualizations or ask me to generate tasks based on your data."
+
 def generate_ai_response(message, viz_type, data_sources_content="", db_schema_content=""):
     """Generate an AI response based on the message and visualization type using Azure OpenAI"""
     try:
@@ -782,12 +861,15 @@ def generate_ai_response(message, viz_type, data_sources_content="", db_schema_c
         
         context = "\n\n".join(context_parts) if context_parts else "No data sources currently available."
         
-        # Build the system message
-        system_message = """You are an AI assistant helping users with data visualization and analysis in a PM Portal.
+        # Build the system message for Visualization Bench
+        system_message = """You are an AI Visualization Assistant helping users with data visualization in a PM Portal.
 Your role is to:
-1. Help users understand their data sources and database tables
-2. Be concise but informative
-"""
+1. Help users create charts, graphs, and visualizations from their data
+2. Generate SQL queries for CSV exports and chart generation
+3. Understand data sources and database tables
+4. Be brief and concise (2-3 sentences max)
+
+Note: You do NOT generate tasks. Task generation is handled by the Analysis Assistant."""
 
         # Build the user message with context
         user_message_with_context = f"""Context:
@@ -854,7 +936,8 @@ def create_visualization(description, viz_type):
         'description': description,
         'type': viz_type,
         'timestamp': datetime.now().isoformat(),
-        'data': generate_sample_data(viz_type)
+        'data': generate_sample_data(viz_type),
+        'metadata': {}  # Empty metadata by default
     }
 
 def generate_sample_data(viz_type):
