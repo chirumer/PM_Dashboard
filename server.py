@@ -76,6 +76,393 @@ def check_debug():
     debug_mode = os.getenv('DEBUG', 'false').lower() == 'true'
     return jsonify({'debug': debug_mode})
 
+def generate_feature_slug(subtask_description):
+    """Generate a feature slug from subtask description"""
+    import re
+    slug = subtask_description.lower()
+    slug = re.sub(r'[^a-z0-9\s]', '', slug)
+    slug = slug.strip()
+    slug = re.sub(r'\s+', '_', slug)
+    return slug[:50]
+
+def generate_verbose_jira_description(subtask_description):
+    """Generate verbose JIRA description with acceptance criteria and telemetry"""
+    feature_slug = generate_feature_slug(subtask_description)
+    
+    # Build comprehensive description using Atlassian Document Format
+    description = {
+        "type": "doc",
+        "version": 1,
+        "content": [
+            # Header: Description
+            {
+                "type": "heading",
+                "attrs": {"level": 3},
+                "content": [{"type": "text", "text": "Description", "marks": [{"type": "strong"}]}]
+            },
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "As a developer, I need to implement the following feature:\n\n"},
+                    {"type": "text", "text": subtask_description}
+                ]
+            },
+            {"type": "rule"},
+            
+            # Acceptance Criteria
+            {
+                "type": "heading",
+                "attrs": {"level": 3},
+                "content": [{"type": "text", "text": "Acceptance Criteria", "marks": [{"type": "strong"}]}]
+            },
+            {
+                "type": "orderedList",
+                "content": [
+                    {
+                        "type": "listItem",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [
+                                {"type": "text", "text": "Scenario: User initiates the flow", "marks": [{"type": "strong"}]},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "Given the user is on the entry point page"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": f"When the user starts the {subtask_description.lower()} flow"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": f"Then the {feature_slug}_initiated event is logged with customer_id_hash, device_id, and entry_point"}
+                            ]
+                        }]
+                    },
+                    {
+                        "type": "listItem",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [
+                                {"type": "text", "text": "Scenario: User confirms consent during the flow", "marks": [{"type": "strong"}]},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "Given the user has initiated the flow"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "When the user checks the consent option and confirms"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": f"Then the {feature_slug}_confirmed event is logged with customer_id_hash, device_id, and consent_checked set to true"}
+                            ]
+                        }]
+                    },
+                    {
+                        "type": "listItem",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [
+                                {"type": "text", "text": "Scenario: User completes the flow successfully", "marks": [{"type": "strong"}]},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "Given the user has confirmed consent"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "When the user completes the process"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": f"Then the {feature_slug}_succeeded event is logged with customer_id_hash, device_id, and elapsed_ms indicating time taken"}
+                            ]
+                        }]
+                    },
+                    {
+                        "type": "listItem",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [
+                                {"type": "text", "text": "Scenario: User encounters an error during the flow", "marks": [{"type": "strong"}]},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "Given the user is in the flow"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "When an error occurs"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": f"Then the {feature_slug}_error event is logged with customer_id_hash, device_id, and error_code describing the error"}
+                            ]
+                        }]
+                    },
+                    {
+                        "type": "listItem",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [
+                                {"type": "text", "text": "Scenario: User does not consent during the flow", "marks": [{"type": "strong"}]},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "Given the user has initiated the flow"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": "When the user declines or does not check consent"},
+                                {"type": "hardBreak"},
+                                {"type": "text", "text": f"Then the {feature_slug}_confirmed event is logged with consent_checked set to false"}
+                            ]
+                        }]
+                    }
+                ]
+            },
+            {"type": "rule"},
+            
+            # Telemetry Events
+            {
+                "type": "heading",
+                "attrs": {"level": 3},
+                "content": [{"type": "text", "text": "Telemetry Events", "marks": [{"type": "strong"}]}]
+            },
+            {
+                "type": "codeBlock",
+                "attrs": {"language": "yaml"},
+                "content": [{
+                    "type": "text",
+                    "text": f"""events:
+  - name: {feature_slug}_initiated
+    type: initiated
+    description: Logged when the user starts the {subtask_description.lower()} flow.
+    properties:
+      - name: customer_id_hash
+        type: string (required)
+        description: SHA-256 hash of customer ID
+      - name: device_id
+        type: string (required)
+        description: Device identifier
+      - name: entry_point
+        type: string (required)
+        description: Where user entered this flow
+
+  - name: {feature_slug}_confirmed
+    type: confirmed
+    description: Logged when the user confirms consent during the {subtask_description.lower()} flow.
+    properties:
+      - name: customer_id_hash
+        type: string (required)
+        description: SHA-256 hash of customer ID
+      - name: device_id
+        type: string (required)
+        description: Device identifier
+      - name: consent_checked
+        type: boolean (required)
+        description: Whether user consent was obtained
+
+  - name: {feature_slug}_succeeded
+    type: succeeded
+    description: Logged when the user successfully completes the {subtask_description.lower()} flow.
+    properties:
+      - name: customer_id_hash
+        type: string (required)
+        description: SHA-256 hash of customer ID
+      - name: device_id
+        type: string (required)
+        description: Device identifier
+      - name: elapsed_ms
+        type: number (required)
+        description: Time taken in milliseconds
+
+  - name: {feature_slug}_error
+    type: failed
+    description: Logged when an error occurs during the {subtask_description.lower()} flow.
+    properties:
+      - name: customer_id_hash
+        type: string (required)
+        description: SHA-256 hash of customer ID
+      - name: device_id
+        type: string (required)
+        description: Device identifier
+      - name: error_code
+        type: string (required)
+        description: Error identifier"""
+                }]
+            },
+            {"type": "rule"},
+            
+            # Prioritization Metrics
+            {
+                "type": "heading",
+                "attrs": {"level": 3},
+                "content": [{"type": "text", "text": "Prioritization Metrics", "marks": [{"type": "strong"}]}]
+            },
+            {
+                "type": "bulletList",
+                "content": [
+                    {"type": "listItem", "content": [{"type": "paragraph", "content": [
+                        {"type": "text", "text": "RICE Score: ", "marks": [{"type": "strong"}]},
+                        {"type": "text", "text": "180"}
+                    ]}]},
+                    {"type": "listItem", "content": [{"type": "paragraph", "content": [
+                        {"type": "text", "text": "WSJF Score: ", "marks": [{"type": "strong"}]},
+                        {"type": "text", "text": "1.8"}
+                    ]}]},
+                    {"type": "listItem", "content": [{"type": "paragraph", "content": [
+                        {"type": "text", "text": "Effort Estimate: ", "marks": [{"type": "strong"}]},
+                        {"type": "text", "text": "5 story points (5 days)"}
+                    ]}]},
+                    {"type": "listItem", "content": [{"type": "paragraph", "content": [
+                        {"type": "text", "text": "OKR: ", "marks": [{"type": "strong"}]},
+                        {"type": "text", "text": "improve-retention"}
+                    ]}]}
+                ]
+            },
+            {"type": "rule"},
+            
+            # Links
+            {
+                "type": "heading",
+                "attrs": {"level": 3},
+                "content": [{"type": "text", "text": "Links", "marks": [{"type": "strong"}]}]
+            },
+            {
+                "type": "paragraph",
+                "content": [{
+                    "type": "text",
+                    "text": "View in PM Console",
+                    "marks": [{
+                        "type": "link",
+                        "attrs": {"href": f"http://localhost:3000/dashboard/story/{feature_slug}"}
+                    }]
+                }]
+            }
+        ]
+    }
+    
+    return description
+
+def markdown_to_adf(markdown_text):
+    """Convert markdown text to Atlassian Document Format"""
+    lines = markdown_text.strip().split('\n')
+    content = []
+    i = 0
+    in_code_block = False
+    code_lines = []
+    code_language = ""
+    in_list = False
+    list_items = []
+    
+    while i < len(lines):
+        line = lines[i]
+        
+        # Handle code blocks
+        if line.startswith('```'):
+            if not in_code_block:
+                # Start code block
+                in_code_block = True
+                code_language = line[3:].strip() or "plain"
+                code_lines = []
+            else:
+                # End code block
+                in_code_block = False
+                content.append({
+                    "type": "codeBlock",
+                    "attrs": {"language": code_language},
+                    "content": [{
+                        "type": "text",
+                        "text": '\n'.join(code_lines)
+                    }]
+                })
+                code_lines = []
+            i += 1
+            continue
+        
+        if in_code_block:
+            code_lines.append(line)
+            i += 1
+            continue
+        
+        # Handle horizontal rules
+        if line.strip() == '---':
+            content.append({"type": "rule"})
+            i += 1
+            continue
+        
+        # Handle headings
+        if line.startswith('## '):
+            content.append({
+                "type": "heading",
+                "attrs": {"level": 2},
+                "content": [{"type": "text", "text": line[3:].strip()}]
+            })
+            i += 1
+            continue
+        
+        # Handle numbered lists
+        if line.strip() and line.lstrip().startswith(('1. ', '2. ', '3. ', '4. ', '5. ')):
+            if not in_list:
+                in_list = True
+                list_items = []
+            
+            # Extract the list item text (after the number)
+            item_text = line.lstrip()[3:].strip()
+            
+            # Check for bold text in item (e.g., **Text**)
+            if '**' in item_text:
+                parts = []
+                text_parts = item_text.split('**')
+                for idx, part in enumerate(text_parts):
+                    if idx % 2 == 1:  # Odd indices are bold
+                        parts.append({"type": "text", "text": part, "marks": [{"type": "strong"}]})
+                    elif part:
+                        parts.append({"type": "text", "text": part})
+                
+                list_items.append({
+                    "type": "listItem",
+                    "content": [{
+                        "type": "paragraph",
+                        "content": parts
+                    }]
+                })
+            else:
+                list_items.append({
+                    "type": "listItem",
+                    "content": [{
+                        "type": "paragraph",
+                        "content": [{"type": "text", "text": item_text}]
+                    }]
+                })
+            i += 1
+            
+            # Check if next line is not a list item
+            if i >= len(lines) or not lines[i].lstrip().startswith(('1. ', '2. ', '3. ', '4. ', '5. ', '- ', '  - ')):
+                content.append({
+                    "type": "orderedList",
+                    "content": list_items
+                })
+                in_list = False
+                list_items = []
+            continue
+        
+        # Handle bullet lists (including nested ones)
+        if line.strip() and (line.lstrip().startswith('- ') or line.lstrip().startswith('  - ')):
+            if not in_list:
+                in_list = True
+                list_items = []
+            
+            item_text = line.lstrip()[2:].strip()
+            list_items.append({
+                "type": "listItem",
+                "content": [{
+                    "type": "paragraph",
+                    "content": [{"type": "text", "text": item_text}]
+                }]
+            })
+            i += 1
+            
+            # Check if next line is not a list item
+            if i >= len(lines) or not lines[i].lstrip().startswith(('- ', '  - ', '1. ', '2. ', '3. ', '4. ', '5. ')):
+                content.append({
+                    "type": "bulletList",
+                    "content": list_items
+                })
+                in_list = False
+                list_items = []
+            continue
+        
+        # Handle regular paragraphs
+        if line.strip():
+            content.append({
+                "type": "paragraph",
+                "content": [{"type": "text", "text": line.strip()}]
+            })
+        
+        i += 1
+    
+    return {
+        "type": "doc",
+        "version": 1,
+        "content": content
+    }
+
 @app.route('/api/jira/create-issue', methods=['POST'])
 def create_jira_issue():
     """Create a JIRA issue for a subtask"""
@@ -83,6 +470,10 @@ def create_jira_issue():
         data = request.json
         task_title = data.get('taskTitle', '')
         subtask_description = data.get('subtaskDescription', '')
+        custom_description = data.get('customDescription', None)  # Get custom markdown description
+        assigned_team = data.get('assignedTeam', 'data')  # Get assigned team
+        team_label = data.get('teamLabel', 'Data Team')  # Get full team label
+        priority = data.get('priority', 'Medium')  # Get priority (default to Medium)
         
         if not task_title or not subtask_description:
             return jsonify({'error': 'Task title and subtask description are required'}), 400
@@ -99,31 +490,48 @@ def create_jira_issue():
         # Create JIRA issue
         jira_url = f"{jira_base_url}/rest/api/3/issue"
         
-        # Prepare the issue data - only include subtask description
+        # Use custom description if provided, otherwise generate verbose description
+        if custom_description:
+            verbose_description = markdown_to_adf(custom_description)
+        else:
+            verbose_description = generate_verbose_jira_description(subtask_description)
+        
+        # Add team assignment info at the beginning of the description
+        team_info = {
+            "type": "panel",
+            "attrs": {"panelType": "info"},
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": f"🎯 Assigned to: {team_label}",
+                            "marks": [{"type": "strong"}]
+                        }
+                    ]
+                }
+            ]
+        }
+        
+        # Insert team info at the beginning of the description
+        verbose_description["content"].insert(0, team_info)
+        
+        # Prepare the issue data with verbose description
         issue_data = {
             "fields": {
                 "project": {
                     "key": jira_project_key
                 },
                 "summary": subtask_description,
-                "description": {
-                    "type": "doc",
-                    "version": 1,
-                    "content": [
-                        {
-                            "type": "paragraph",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": subtask_description
-                                }
-                            ]
-                        }
-                    ]
-                },
+                "description": verbose_description,
                 "issuetype": {
                     "name": "Task"
-                }
+                },
+                "priority": {
+                    "name": priority
+                },
+                "labels": [assigned_team, "telemetry", "eventspec"]  # Add team as label
             }
         }
         

@@ -1078,37 +1078,85 @@
 
     <!-- Send to JIRA Confirmation Modal -->
     <div id="jira-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md">
-            <div class="p-6">
-                <div class="flex items-center gap-3 mb-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+            <div class="p-6 border-b border-gray-200">
+                <div class="flex items-center gap-3">
                     <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
                         <i class="fab fa-jira text-2xl text-blue-600"></i>
                     </div>
                     <div>
                         <h2 class="text-xl font-bold text-gray-900">Send to JIRA</h2>
-                        <p class="text-sm text-gray-600">Create a new JIRA task</p>
+                        <p class="text-sm text-gray-600">Review and edit the JIRA task details</p>
                     </div>
                 </div>
-                
-                <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 mb-6">
-                    <div>
-                        <label class="text-xs font-semibold text-gray-600 uppercase">Task to Create</label>
-                        <p id="jira-subtask-description" class="text-sm text-gray-900 mt-1"></p>
-                    </div>
+            </div>
+            
+            <div class="flex-1 overflow-y-auto p-6">
+                <div class="mb-4">
+                    <label class="text-xs font-semibold text-gray-600 uppercase block mb-2">Task Summary</label>
+                    <p id="jira-subtask-description" class="text-sm text-gray-900 bg-gray-50 border border-gray-200 rounded-lg p-3"></p>
                 </div>
 
-                <p class="text-sm text-gray-600 mb-6">
-                    This will create a new JIRA task. Do you want to proceed?
-                </p>
-
-                <div class="flex gap-3">
-                    <button id="cancel-jira" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
-                        Cancel
-                    </button>
-                    <button id="confirm-jira" class="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
-                        <i class="fab fa-jira mr-2"></i>Send to JIRA
-                    </button>
+                <div class="mb-4">
+                    <label class="text-xs font-semibold text-gray-600 uppercase block mb-2">
+                        Assign to Team
+                        <span id="ai-team-badge" class="ml-2 px-2 py-0.5 text-xs bg-purple-100 text-purple-700 rounded-full border border-purple-300 hidden">
+                            <i class="fas fa-robot mr-1"></i>AI Suggested
+                        </span>
+                    </label>
+                    <select 
+                        id="jira-team-select" 
+                        class="w-full px-4 py-3 text-sm text-gray-800 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer"
+                    >
+                        <option value="frontend" data-icon="🎨">Frontend Team - UI/UX Development</option>
+                        <option value="backend" data-icon="⚙️">Backend Team - APIs & Services</option>
+                        <option value="data" data-icon="📊">Data Team - Analytics & Telemetry</option>
+                        <option value="mobile" data-icon="📱">Mobile Team - iOS & Android</option>
+                        <option value="devops" data-icon="🚀">DevOps Team - Infrastructure</option>
+                        <option value="qa" data-icon="✅">QA Team - Testing & Quality</option>
+                        <option value="design" data-icon="🎭">Design Team - Product Design</option>
+                    </select>
                 </div>
+
+                <div class="mb-4">
+                    <label class="text-xs font-semibold text-gray-600 uppercase block mb-2">
+                        Priority
+                    </label>
+                    <select 
+                        id="jira-priority-select" 
+                        class="w-full px-4 py-3 text-sm text-gray-800 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer"
+                    >
+                        <option value="Highest">🔴 Highest - Critical blocker</option>
+                        <option value="High">🟠 High - Important issue</option>
+                        <option value="Medium" selected>🟡 Medium - Normal priority</option>
+                        <option value="Low">🟢 Low - Minor issue</option>
+                        <option value="Lowest">⚪ Lowest - Trivial</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="text-xs font-semibold text-gray-600 uppercase block mb-2">
+                        JIRA Description (Editable)
+                    </label>
+                    <textarea 
+                        id="jira-description-preview" 
+                        class="w-full h-96 px-4 py-3 text-sm font-mono text-gray-800 bg-gray-50 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-none"
+                        placeholder="JIRA description will appear here..."
+                    ></textarea>
+                    <p class="text-xs text-gray-500 mt-2">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        You can edit the description above before sending to JIRA
+                    </p>
+                </div>
+            </div>
+
+            <div class="p-6 border-t border-gray-200 flex gap-3">
+                <button id="cancel-jira" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                    Cancel
+                </button>
+                <button id="confirm-jira" class="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
+                    <i class="fab fa-jira mr-2"></i>Send to JIRA
+                </button>
             </div>
         </div>
     </div>

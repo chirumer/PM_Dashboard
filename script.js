@@ -2248,12 +2248,35 @@ function renderWorkBenchTasksTable() {
                 const jiraKey = `${scenarioId}-${task.id}-${index}`;
                 const alreadySent = sentToJira.has(jiraKey);
                 
+                // Calculate AI suggestions for this subtask
+                const suggestedPriority = suggestPriorityForTask(task.title, subtask);
+                const riceScore = calculateRICEScore(task.title, subtask);
+                
+                // Priority emoji
+                const priorityEmoji = {
+                    'Highest': '🔴',
+                    'High': '🟠',
+                    'Medium': '🟡',
+                    'Low': '🟢',
+                    'Lowest': '⚪'
+                };
+                
                 subtaskRow.innerHTML = `
                     <td class="px-4 py-2 pl-12">
                         <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-2 flex-1 cursor-pointer" onclick="generateEventSpec('${task.title.replace(/'/g, "\\'")}', '${subtask.replace(/'/g, "\\'")}')">
                                 <i class="fas fa-arrow-turn-up fa-rotate-90 text-gray-400 text-xs"></i>
-                                <div class="text-sm text-gray-700">${subtask}</div>
+                                <div class="flex-1">
+                                    <div class="text-sm text-gray-700">${subtask}</div>
+                                    <div class="flex items-center gap-3 mt-1">
+                                        <span class="text-xs text-gray-500" title="AI Suggested Priority">
+                                            ${priorityEmoji[suggestedPriority] || '🟡'} ${suggestedPriority}
+                                        </span>
+                                        <span class="text-xs text-blue-600 font-medium" title="RICE Score (Reach × Impact × Confidence / Effort)">
+                                            📊 RICE: ${riceScore}
+                                        </span>
+                                    </div>
+                                </div>
                             </div>
                             ${alreadySent ? `
                                 <div class="px-2 py-1 text-xs bg-green-100 text-green-700 rounded border border-green-300 flex items-center gap-1" title="Already sent to JIRA">
@@ -2468,6 +2491,269 @@ window.copyEventSpec = function() {
     });
 };
 
+// Generate verbose JIRA description preview (markdown format)
+function generateVerboseJiraDescription(subtaskDescription) {
+    const featureSlug = subtaskDescription
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, '')
+        .replace(/\s+/g, '_')
+        .substring(0, 50);
+    
+    return `## Description
+
+As a developer, I need to implement telemetry tracking for: ${subtaskDescription}
+
+This will enable product analytics and ensure compliance with our "no tracking = no ship" policy.
+
+---
+
+## Acceptance Criteria
+
+1. **Event Triggering**
+   - Given the feature is accessed
+   - When the user performs the action
+   - Then the \`${featureSlug}_initiated\` event should be sent
+
+2. **Property Inclusion**
+   - Given an event is triggered
+   - When telemetry is sent
+   - Then all required properties (customer_id_hash, device_id, timestamp) must be included
+
+3. **Error Handling**
+   - Given a telemetry failure occurs
+   - When the error is caught
+   - Then the \`${featureSlug}_error\` event should be sent with error details
+
+4. **Retry Behavior**
+   - Given telemetry send fails
+   - When network is unavailable
+   - Then events should be queued and retried with exponential backoff
+
+5. **Data Validation**
+   - Given an event is about to be sent
+   - When property values are validated
+   - Then invalid or missing required properties should prevent sending
+
+---
+
+## Telemetry Events
+
+\`\`\`yaml
+events:
+  - name: ${featureSlug}_initiated
+    description: "User initiated the feature"
+    required_properties:
+      - customer_id_hash
+      - device_id
+      - timestamp
+      - feature_name
+    
+  - name: ${featureSlug}_confirmed
+    description: "User confirmed the action"
+    required_properties:
+      - customer_id_hash
+      - device_id
+      - timestamp
+    
+  - name: ${featureSlug}_succeeded
+    description: "Feature completed successfully"
+    required_properties:
+      - customer_id_hash
+      - device_id
+      - timestamp
+      - duration_ms
+    
+  - name: ${featureSlug}_error
+    description: "Feature encountered an error"
+    required_properties:
+      - customer_id_hash
+      - device_id
+      - timestamp
+      - error_code
+      - error_message
+\`\`\`
+
+---
+
+## Prioritization Metrics
+
+- **RICE Score**: 180
+- **WSJF**: 1.8
+- **Effort**: 5 story points
+- **OKR**: improve-retention
+
+---
+
+## Links
+
+- [PM Console Dashboard](http://localhost:3000/dashboard/story/${featureSlug})
+`;
+}
+
+// AI-powered team suggestion based on task description
+function suggestTeamForTask(taskTitle, subtaskDescription) {
+    const combined = `${taskTitle} ${subtaskDescription}`.toLowerCase();
+    
+    // Team keywords with weighted scoring
+    const teamPatterns = {
+        frontend: {
+            keywords: ['ui', 'ux', 'interface', 'button', 'form', 'page', 'component', 'css', 'styling', 'layout', 'responsive', 'design system', 'animation', 'modal', 'dropdown', 'navigation', 'react', 'vue', 'angular', 'html', 'javascript', 'typescript', 'frontend', 'client-side', 'browser', 'dom'],
+            icon: '🎨',
+            weight: 1.0
+        },
+        backend: {
+            keywords: ['api', 'endpoint', 'server', 'database', 'query', 'sql', 'authentication', 'authorization', 'microservice', 'service', 'rest', 'graphql', 'backend', 'server-side', 'node', 'python', 'java', 'express', 'flask', 'django', 'spring', 'cache', 'redis', 'mongodb', 'postgres', 'mysql'],
+            icon: '⚙️',
+            weight: 1.0
+        },
+        data: {
+            keywords: ['analytics', 'telemetry', 'tracking', 'event', 'metric', 'dashboard', 'report', 'visualization', 'chart', 'graph', 'data pipeline', 'etl', 'bigquery', 'snowflake', 'data warehouse', 'kafka', 'streaming', 'batch processing', 'machine learning', 'ml', 'ai model'],
+            icon: '📊',
+            weight: 1.2  // Higher weight for telemetry-related tasks
+        },
+        mobile: {
+            keywords: ['ios', 'android', 'mobile', 'app', 'swift', 'kotlin', 'react native', 'flutter', 'push notification', 'deep link', 'mobile ui', 'gesture', 'touch', 'camera', 'location', 'offline', 'native'],
+            icon: '📱',
+            weight: 1.0
+        },
+        devops: {
+            keywords: ['deploy', 'deployment', 'infrastructure', 'kubernetes', 'docker', 'ci/cd', 'pipeline', 'aws', 'azure', 'gcp', 'cloud', 'terraform', 'ansible', 'monitoring', 'logging', 'prometheus', 'grafana', 'jenkins', 'github actions', 'scaling', 'load balancer'],
+            icon: '🚀',
+            weight: 1.0
+        },
+        qa: {
+            keywords: ['test', 'testing', 'quality', 'qa', 'automation', 'selenium', 'cypress', 'jest', 'unit test', 'integration test', 'e2e', 'bug', 'regression', 'validation', 'verification'],
+            icon: '✅',
+            weight: 1.0
+        },
+        design: {
+            keywords: ['design', 'wireframe', 'mockup', 'prototype', 'figma', 'sketch', 'user flow', 'user journey', 'persona', 'branding', 'visual design', 'interaction design', 'accessibility', 'usability'],
+            icon: '🎭',
+            weight: 1.0
+        }
+    };
+    
+    // Calculate scores for each team
+    const scores = {};
+    let maxScore = 0;
+    let suggestedTeam = 'data'; // Default to data team since we're dealing with telemetry
+    
+    for (const [team, config] of Object.entries(teamPatterns)) {
+        let score = 0;
+        
+        // Count keyword matches
+        for (const keyword of config.keywords) {
+            if (combined.includes(keyword)) {
+                score += config.weight;
+            }
+        }
+        
+        scores[team] = score;
+        
+        if (score > maxScore) {
+            maxScore = score;
+            suggestedTeam = team;
+        }
+    }
+    
+    // If no keywords matched, default to data team for telemetry tasks
+    if (maxScore === 0) {
+        suggestedTeam = 'data';
+    }
+    
+    console.log('Team suggestion scores:', scores, 'Selected:', suggestedTeam);
+    
+    return {
+        team: suggestedTeam,
+        icon: teamPatterns[suggestedTeam].icon,
+        confidence: maxScore > 0 ? 'high' : 'default',
+        scores: scores
+    };
+}
+
+// AI-powered priority suggestion based on task description
+function suggestPriorityForTask(taskTitle, subtaskDescription) {
+    const combined = `${taskTitle} ${subtaskDescription}`.toLowerCase();
+    
+    // Priority keywords with weighted scoring
+    const priorityPatterns = {
+        highest: {
+            keywords: ['critical', 'blocker', 'urgent', 'security', 'vulnerability', 'crash', 'data loss', 'breach', 'outage', 'production down', 'emergency', 'hotfix', 'severe'],
+            weight: 5
+        },
+        high: {
+            keywords: ['important', 'high priority', 'compliance', 'gdpr', 'privacy', 'legal', 'regulation', 'performance', 'bug', 'error', 'broken', 'not working', 'failing'],
+            weight: 4
+        },
+        medium: {
+            keywords: ['telemetry', 'tracking', 'analytics', 'event', 'metric', 'improvement', 'enhancement', 'feature', 'optimize', 'refactor'],
+            weight: 3
+        },
+        low: {
+            keywords: ['nice to have', 'polish', 'minor', 'cosmetic', 'cleanup', 'documentation', 'comment', 'typo'],
+            weight: 2
+        },
+        lowest: {
+            keywords: ['trivial', 'future', 'someday', 'consider', 'maybe', 'optional'],
+            weight: 1
+        }
+    };
+    
+    let maxScore = 0;
+    let suggestedPriority = 'Medium'; // Default to Medium
+    
+    // Calculate scores
+    for (const [priority, config] of Object.entries(priorityPatterns)) {
+        let score = 0;
+        for (const keyword of config.keywords) {
+            if (combined.includes(keyword)) {
+                score += config.weight;
+            }
+        }
+        
+        if (score > maxScore) {
+            maxScore = score;
+            suggestedPriority = priority.charAt(0).toUpperCase() + priority.slice(1);
+        }
+    }
+    
+    // Default to Medium for telemetry tasks if no specific priority keywords found
+    if (maxScore === 0 && (combined.includes('telemetry') || combined.includes('tracking') || combined.includes('analytics'))) {
+        suggestedPriority = 'Medium';
+    }
+    
+    console.log('Priority suggestion:', suggestedPriority, 'Score:', maxScore);
+    
+    return suggestedPriority;
+}
+
+// Calculate RICE score for a task
+function calculateRICEScore(taskTitle, subtaskDescription) {
+    // Simplified RICE calculation
+    // Reach: Default 100 users affected
+    const reach = 100;
+    
+    // Impact: Based on task importance (1-3)
+    let impact = 2; // Default medium impact
+    const combined = `${taskTitle} ${subtaskDescription}`.toLowerCase();
+    if (combined.includes('critical') || combined.includes('security') || combined.includes('compliance')) {
+        impact = 3; // High impact
+    } else if (combined.includes('minor') || combined.includes('polish') || combined.includes('cosmetic')) {
+        impact = 1; // Low impact
+    }
+    
+    // Confidence: Default 80% for telemetry tasks
+    const confidence = 0.8;
+    
+    // Effort: Default 5 story points (person-months)
+    const effort = 1; // 1 person-month
+    
+    // RICE = (Reach × Impact × Confidence) / Effort
+    const rice = Math.round((reach * impact * confidence) / effort);
+    
+    return rice;
+}
+
 // Send subtask to JIRA
 window.sendToJira = function(taskId, subtaskIndex, taskTitle, subtaskDescription) {
     const scenarioId = scenarios[currentScenarioIndex]?.id;
@@ -2490,8 +2776,28 @@ window.sendToJira = function(taskId, subtaskIndex, taskTitle, subtaskDescription
         jiraKey
     };
     
-    // Update modal content - only show subtask
+    // Update modal content
     document.getElementById('jira-subtask-description').textContent = subtaskDescription;
+    
+    // Generate and populate verbose description
+    const verboseDescription = generateVerboseJiraDescription(subtaskDescription);
+    document.getElementById('jira-description-preview').value = verboseDescription;
+    
+    // AI team suggestion
+    const teamSuggestion = suggestTeamForTask(taskTitle, subtaskDescription);
+    const teamSelect = document.getElementById('jira-team-select');
+    const aiTeamBadge = document.getElementById('ai-team-badge');
+    
+    // Set the suggested team
+    teamSelect.value = teamSuggestion.team;
+    
+    // Always show AI suggestion badge
+    aiTeamBadge.classList.remove('hidden');
+    
+    // AI priority suggestion
+    const suggestedPriority = suggestPriorityForTask(taskTitle, subtaskDescription);
+    const prioritySelect = document.getElementById('jira-priority-select');
+    prioritySelect.value = suggestedPriority;
     
     // Show modal
     showModal('jira-modal');
@@ -2503,7 +2809,18 @@ async function confirmSendToJira() {
     
     const { taskId, subtaskIndex, taskTitle, subtaskDescription, jiraKey } = window.currentJiraContext;
     
-    console.log('Confirming send to JIRA:', taskTitle, subtaskDescription);
+    // Get the edited description from the textarea
+    const editedDescription = document.getElementById('jira-description-preview').value;
+    
+    // Get the selected team
+    const selectedTeam = document.getElementById('jira-team-select').value;
+    const teamOption = document.querySelector(`#jira-team-select option[value="${selectedTeam}"]`);
+    const teamLabel = teamOption ? teamOption.textContent : selectedTeam;
+    
+    // Get the selected priority
+    const selectedPriority = document.getElementById('jira-priority-select').value;
+    
+    console.log('Confirming send to JIRA:', taskTitle, subtaskDescription, 'Team:', selectedTeam, 'Priority:', selectedPriority);
     
     // Close modal
     closeModal('jira-modal');
@@ -2514,12 +2831,12 @@ async function confirmSendToJira() {
     loadingAlert.className = 'fixed top-4 right-4 bg-blue-100 border border-blue-300 text-blue-800 px-6 py-4 rounded-lg shadow-lg z-50 flex items-center gap-3';
     loadingAlert.innerHTML = `
         <div class="inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
-        <span>Creating JIRA issue...</span>
+        <span>Creating JIRA issue for ${selectedTeam} team...</span>
     `;
     document.body.appendChild(loadingAlert);
     
     try {
-        // Call the JIRA API
+        // Call the JIRA API with edited description
         const response = await fetch('http://localhost:6001/api/jira/create-issue', {
             method: 'POST',
             headers: {
@@ -2527,7 +2844,11 @@ async function confirmSendToJira() {
             },
             body: JSON.stringify({
                 taskTitle: taskTitle,
-                subtaskDescription: subtaskDescription
+                subtaskDescription: subtaskDescription,
+                customDescription: editedDescription,  // Send the edited description
+                assignedTeam: selectedTeam,  // Send the selected team
+                teamLabel: teamLabel,  // Send the full team label
+                priority: selectedPriority  // Send the selected priority
             })
         });
         
