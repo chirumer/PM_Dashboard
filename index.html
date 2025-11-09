@@ -55,7 +55,7 @@
             <div class="create-work-item-box group cursor-pointer">
                 <div class="text-center transform transition-all duration-300 group-hover:scale-105">
                     <i class="fas fa-plus-circle text-6xl text-blue-600 mb-4 opacity-80 group-hover:opacity-100"></i>
-                    <span class="create-text block text-3xl font-semibold text-slate-800">Create Work Item</span>
+                    <span class="create-text block text-3xl font-semibold text-slate-800">Create Workspace</span>
                     <p class="text-slate-600 mt-2 text-sm font-medium">Click to get started</p>
                 </div>
             </div>
@@ -68,7 +68,7 @@
             <div class="p-8">
                 <div class="flex items-center justify-between mb-6">
                     <div>
-                        <h2 class="text-2xl font-bold text-gray-900">Describe Your Work Item</h2>
+                        <h2 class="text-2xl font-bold text-gray-900">Describe Your Workspace</h2>
                         <p class="text-gray-500 text-sm mt-1">Provide a detailed description to get started</p>
                     </div>
                     <button id="dialog-close-x" class="text-gray-400 hover:text-gray-600 transition-colors">
@@ -84,7 +84,7 @@
                         id="work-item-description" 
                         rows="6"
                         class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 resize-none font-normal"
-                        placeholder="Describe the work item in detail... (e.g., 'Analysis of the recent market trends to identify growth opportunities.')"
+                        placeholder="Describe the workspace in detail... (e.g., 'Analysis of the recent market trends to identify growth opportunities.')"
                     ></textarea>
                     <div class="flex items-center mt-2 text-xs text-gray-500">
                         <i class="fas fa-lightbulb mr-1"></i>
@@ -97,7 +97,7 @@
                         <i class="fas fa-times mr-2"></i>Cancel
                     </button>
                     <button id="create-btn" class="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-lg font-medium transition-all duration-200 hover:shadow-lg hover:scale-105">
-                        <i class="fas fa-check mr-2"></i>Create Work Item
+                        <i class="fas fa-check mr-2"></i>Create Workspace
                     </button>
                 </div>
             </div>
@@ -160,30 +160,173 @@
         <div class="flex-1 relative overflow-hidden">
             <!-- Visualization Bench (Page 1) -->
             <div id="visualization-bench" class="page active absolute inset-0 flex flex-col bg-white transition-transform duration-500 ease-in-out">
-                <!-- Work Item Description Card -->
-                <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-blue-100 p-4">
-                    <div class="max-w-7xl mx-auto">
-                        <label class="block text-xs font-semibold text-blue-900 mb-2 uppercase tracking-wide">
-                            <i class="fas fa-info-circle mr-1"></i>Work Item Description
-                        </label>
-                        <textarea 
-                            id="work-item-display" 
-                            rows="2"
-                            class="w-full px-4 py-3 bg-white border-2 border-blue-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 resize-none text-sm shadow-sm hover:shadow-md"
-                            placeholder="Work item description will appear here..."
-                        ></textarea>
+                <!-- Main Content -->
+                <div class="flex-1 flex bg-gray-50 overflow-hidden">
+                    <!-- Left Side: Tables -->
+                    <div class="flex-1 flex flex-col p-6 space-y-6 overflow-y-auto">
+                        <!-- Data Collection Actions Table -->
+                        <div class="bg-white rounded-lg border border-gray-200 shadow-sm flex-shrink-0">
+                            <div class="p-4 border-b border-gray-200 flex items-center justify-between">
+                                <h3 class="font-semibold text-gray-900 flex items-center gap-2">
+                                    <i class="fas fa-poll text-blue-600"></i>
+                                    Data Collection Actions
+                                </h3>
+                                <button id="add-collection-btn" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-lg transition-colors flex items-center gap-2">
+                                    <i class="fas fa-plus"></i>
+                                    <span>Collect Data</span>
+                                </button>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full">
+                                    <thead class="bg-gray-50 border-b border-gray-200">
+                                        <tr>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Title</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Date/Time</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Details</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-16">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="collection-table-body" class="divide-y divide-gray-200">
+                                        <!-- Table rows will be added here dynamically -->
+                                    </tbody>
+                                </table>
+                                <div id="collection-empty" class="p-8 text-center text-gray-400">
+                                    <i class="fas fa-inbox text-3xl mb-2"></i>
+                                    <p class="text-sm">No data collection actions yet. Click "Collect Data" to add one.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Data Sources Table -->
+                        <div class="bg-white rounded-lg border border-gray-200 shadow-sm flex-shrink-0">
+                            <div class="p-4 border-b border-gray-200 flex items-center justify-between">
+                                <h3 class="font-semibold text-gray-900 flex items-center gap-2">
+                                    <i class="fas fa-database text-green-600"></i>
+                                    Data Sources
+                                </h3>
+                                <button id="add-source-btn" class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-sm rounded-lg transition-colors flex items-center gap-2">
+                                    <i class="fas fa-plus"></i>
+                                    <span>Add Data Source</span>
+                                </button>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full">
+                                    <thead class="bg-gray-50 border-b border-gray-200">
+                                        <tr>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Description</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-64">Source</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-16">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="sources-table-body" class="divide-y divide-gray-200">
+                                        <!-- Table rows will be added here dynamically -->
+                                    </tbody>
+                                </table>
+                                <div id="sources-empty" class="p-8 text-center text-gray-400">
+                                    <i class="fas fa-inbox text-3xl mb-2"></i>
+                                    <p class="text-sm">No data sources yet. Click "Add Data Source" to add one.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Vertical Divider -->
+                    <div class="relative flex items-center justify-center w-px mx-4">
+                        <div class="absolute top-10 bottom-10 w-px bg-gradient-to-b from-transparent via-gray-300 to-transparent"></div>
+                    </div>
+
+                    <!-- Right Side: Placeholder -->
+                    <div class="flex-1 flex flex-col p-6 overflow-y-auto">
+                        <h3 class="font-semibold text-gray-900 text-lg mb-4 flex items-center gap-2">
+                            <i class="fas fa-chart-bar text-purple-600"></i>
+                            Visualizations
+                        </h3>
+                        
+                        <!-- Visualization Table -->
+                        <div class="bg-white rounded-lg border border-gray-200 shadow-sm mb-4 flex-shrink-0 overflow-hidden">
+                            <div class="overflow-y-auto max-h-80">
+                                <table class="w-full">
+                                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0">
+                                        <tr>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Description</th>
+                                            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Type</th>
+                                            <th class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-20">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="visualizations-table-body" class="divide-y divide-gray-200">
+                                        <!-- Visualization rows will be added here -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div id="visualizations-empty" class="p-8 text-center text-gray-400">
+                                <i class="fas fa-chart-pie text-3xl mb-2"></i>
+                                <p class="text-sm">No visualizations yet. Use the chat below to create one.</p>
+                            </div>
+                        </div>
+                        
+                        <!-- Chat Interface -->
+                        <div class="flex-1 flex flex-col bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden min-h-[300px]">
+                            <div class="p-3 border-b border-gray-200 bg-gradient-to-r from-purple-50 to-pink-50">
+                                <h4 class="font-semibold text-gray-900 text-sm flex items-center gap-2">
+                                    <i class="fas fa-robot text-purple-600"></i>
+                                    AI Visualization Assistant
+                                </h4>
+                            </div>
+                            
+                            <!-- Chat Messages -->
+                            <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50">
+                                <!-- Initial message -->
+                                <div class="flex gap-3">
+                                    <div class="w-8 h-8 rounded-full bg-purple-600 flex items-center justify-center text-white text-sm flex-shrink-0">
+                                        <i class="fas fa-robot"></i>
+                                    </div>
+                                    <div class="flex-1">
+                                        <div class="bg-white rounded-lg p-3 shadow-sm border border-gray-200">
+                                            <p class="text-sm text-gray-700">Hello! I can help you create visualizations. Just describe what you'd like to see, and I'll create it for you. You can request graphs, calculations, or excel sheets.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Chat Input -->
+                            <div class="p-3 border-t border-gray-200 bg-white">
+                                <div class="flex gap-2">
+                                    <input 
+                                        type="text" 
+                                        id="chat-input" 
+                                        placeholder="Describe the visualization you want to create..."
+                                        class="flex-1 px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-sm"
+                                    >
+                                    <button id="send-chat-btn" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors flex items-center gap-2">
+                                        <i class="fas fa-paper-plane"></i>
+                                        <span>Send</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Main Content -->
-                <div class="flex-1 flex items-center justify-center bg-gray-50">
-                    <p class="text-4xl text-gray-300 font-light">placeholder</p>
-                </div>
-
                 <!-- Navigation Button -->
-                <div class="bg-white border-t border-gray-200 p-4">
-                    <div class="max-w-7xl mx-auto flex justify-end">
-                        <button id="to-analysis-btn" class="px-6 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-all duration-200 hover:shadow-lg flex items-center gap-2">
+                <div class="border-t border-gray-200 p-4" style="background-color: rgba(255, 255, 255, 0.1); backdrop-filter: blur(8px);">
+                    <div class="max-w-7xl mx-auto flex items-center justify-between">
+                        <!-- Workspace Description -->
+                        <div class="flex items-center gap-3 flex-1 mr-6">
+                            <span class="text-xs font-semibold text-slate-700 uppercase tracking-wide whitespace-nowrap">
+                                <i class="fas fa-info-circle mr-1"></i>Workspace Description:
+                            </span>
+                            <div class="flex items-center gap-2 flex-1">
+                                <p id="workspace-description-display" class="text-sm text-gray-700 truncate">
+                                    No description
+                                </p>
+                                <button id="edit-workspace-desc-btn" class="px-2 py-1 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-all flex-shrink-0" title="Edit description">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Navigation Button -->
+                        <button id="to-analysis-btn" class="px-6 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-all duration-200 hover:shadow-lg flex items-center gap-2 flex-shrink-0">
                             <span>Analysis Bench</span>
                             <i class="fas fa-arrow-right"></i>
                         </button>
@@ -206,6 +349,299 @@
                             <span>Visualization Bench</span>
                         </button>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals for Data Collection -->
+    <!-- Collection Type Selection Modal -->
+    <div id="collection-type-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Choose Data Collection Method</h2>
+                <div class="space-y-3">
+                    <button id="select-google-form" class="w-full p-4 text-left border-2 border-gray-200 hover:border-blue-500 hover:bg-blue-50 rounded-lg transition-all flex items-center gap-3">
+                        <i class="fas fa-file-alt text-2xl text-blue-600"></i>
+                        <div>
+                            <div class="font-semibold text-gray-900">Create Google Form</div>
+                            <div class="text-sm text-gray-600">Generate a survey or questionnaire</div>
+                        </div>
+                    </button>
+                    <button id="select-meeting" class="w-full p-4 text-left border-2 border-gray-200 hover:border-green-500 hover:bg-green-50 rounded-lg transition-all flex items-center gap-3">
+                        <i class="fas fa-calendar-alt text-2xl text-green-600"></i>
+                        <div>
+                            <div class="font-semibold text-gray-900">Schedule Meeting</div>
+                            <div class="text-sm text-gray-600">Set up a meeting or office hours</div>
+                        </div>
+                    </button>
+                </div>
+                <button id="cancel-collection-type" class="mt-4 w-full px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Google Form Modal -->
+    <div id="google-form-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Create Google Form</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Form Context</label>
+                        <textarea id="form-context" rows="4" class="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none" placeholder="Describe what information you want to collect..."></textarea>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
+                            <input type="date" id="form-start-date" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">End Date</label>
+                            <input type="date" id="form-end-date" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-google-form" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="generate-form" class="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
+                        Generate Form
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Schedule Meeting Modal -->
+    <div id="meeting-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Schedule Meeting</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Recipient Email Addresses</label>
+                        <textarea id="meeting-emails" rows="3" class="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none" placeholder="Enter email addresses (comma separated)"></textarea>
+                        <p class="text-xs text-gray-500 mt-1">Separate multiple emails with commas</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Meeting Date & Time</label>
+                        <input type="datetime-local" id="meeting-datetime" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-meeting" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="schedule-meeting" class="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors">
+                        Schedule Meeting
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals for Data Sources -->
+    <!-- Source Type Selection Modal -->
+    <div id="source-type-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Choose Data Source Type</h2>
+                <div class="space-y-3">
+                    <button id="select-database" class="w-full p-4 text-left border-2 border-gray-200 hover:border-purple-500 hover:bg-purple-50 rounded-lg transition-all flex items-center gap-3">
+                        <i class="fas fa-database text-2xl text-purple-600"></i>
+                        <div>
+                            <div class="font-semibold text-gray-900">Connect to Database</div>
+                            <div class="text-sm text-gray-600">Link to SQL database</div>
+                        </div>
+                    </button>
+                    <button id="select-documents" class="w-full p-4 text-left border-2 border-gray-200 hover:border-orange-500 hover:bg-orange-50 rounded-lg transition-all flex items-center gap-3">
+                        <i class="fas fa-file-upload text-2xl text-orange-600"></i>
+                        <div>
+                            <div class="font-semibold text-gray-900">Link Documents</div>
+                            <div class="text-sm text-gray-600">Upload files or documents</div>
+                        </div>
+                    </button>
+                    <button id="select-google-form-responses" class="w-full p-4 text-left border-2 border-gray-200 hover:border-blue-500 hover:bg-blue-50 rounded-lg transition-all flex items-center gap-3">
+                        <i class="fas fa-file-alt text-2xl text-blue-600"></i>
+                        <div>
+                            <div class="font-semibold text-gray-900">Google Form Responses</div>
+                            <div class="text-sm text-gray-600">Link to Google Form responses</div>
+                        </div>
+                    </button>
+                    <button id="select-describe" class="w-full p-4 text-left border-2 border-gray-200 hover:border-teal-500 hover:bg-teal-50 rounded-lg transition-all flex items-center gap-3">
+                        <i class="fas fa-edit text-2xl text-teal-600"></i>
+                        <div>
+                            <div class="font-semibold text-gray-900">Describe Data</div>
+                            <div class="text-sm text-gray-600">Manually describe the data source</div>
+                        </div>
+                    </button>
+                </div>
+                <button id="cancel-source-type" class="mt-4 w-full px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Database Modal -->
+    <div id="database-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Connect to Database</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Database Name</label>
+                        <input type="text" id="db-name" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent" placeholder="e.g., production_db">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Table Name</label>
+                        <input type="text" id="db-table" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent" placeholder="e.g., users">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Data Description</label>
+                        <textarea id="db-description" rows="3" class="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none" placeholder="Describe what data is relevant and how it should be used..."></textarea>
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-database" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="connect-database" class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors">
+                        Connect Database
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Documents Modal -->
+    <div id="documents-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Link Documents</h2>
+                <div class="space-y-4">
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-orange-500 transition-colors cursor-pointer" id="file-drop-zone">
+                        <i class="fas fa-cloud-upload-alt text-4xl text-gray-400 mb-3"></i>
+                        <p class="text-gray-600 mb-2">Drag and drop files here or click to browse</p>
+                        <input type="file" id="file-upload" class="hidden" multiple>
+                        <button id="browse-files" class="px-4 py-2 bg-orange-100 hover:bg-orange-200 text-orange-700 rounded-lg font-medium transition-colors">
+                            Browse Files
+                        </button>
+                    </div>
+                    <div id="file-list" class="space-y-2"></div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-documents" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="upload-documents" class="flex-1 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-medium transition-colors">
+                        Upload Documents
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Describe Data Modal -->
+    <div id="describe-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Describe Data Source</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Data Description</label>
+                        <textarea id="describe-text" rows="6" class="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent resize-none" placeholder="Describe the data source in detail..."></textarea>
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-describe" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="save-describe" class="flex-1 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-medium transition-colors">
+                        Save Description
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Google Form Responses Modal -->
+    <div id="google-form-responses-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Link Google Form Responses</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Google Form Link</label>
+                        <input type="url" id="google-form-link" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="https://docs.google.com/forms/d/...">
+                        <p class="text-xs text-gray-500 mt-1">Paste the link to your Google Form or its responses spreadsheet</p>
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-google-form-responses" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="save-google-form-responses" class="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
+                        Link Form Responses
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Visualization Modal -->
+    <div id="edit-visualization-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Edit Visualization</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                        <textarea id="edit-viz-description" rows="3" class="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none" placeholder="Update visualization description..."></textarea>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Type</label>
+                        <select id="edit-viz-type" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent">
+                            <option value="graph"><i class="fas fa-chart-line"></i> Graph</option>
+                            <option value="calculation"><i class="fas fa-calculator"></i> Calculation</option>
+                            <option value="excel"><i class="fas fa-file-excel"></i> Excel Sheet</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-edit-viz" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="save-edit-viz" class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors">
+                        Save Changes
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Workspace Description Modal -->
+    <div id="edit-workspace-desc-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl">
+            <div class="p-6">
+                <h2 class="text-xl font-bold text-gray-900 mb-4">Edit Workspace Description</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                        <textarea id="edit-workspace-desc-text" rows="4" class="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none" placeholder="Enter workspace description..."></textarea>
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button id="cancel-workspace-desc" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Cancel
+                    </button>
+                    <button id="save-workspace-desc" class="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
+                        Save Changes
+                    </button>
                 </div>
             </div>
         </div>

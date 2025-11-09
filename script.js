@@ -2,35 +2,51 @@
 let scenarios = [];
 let currentScenarioIndex = -1;
 let currentPage = 'visualization'; // 'visualization' or 'analysis'
+let collectionActions = []; // Data collection actions per scenario
+let dataSources = []; // Data sources per scenario
+let uploadedFiles = [];
+let visualizations = []; // Visualizations per scenario
+let chatMessages = []; // Chat messages per scenario
 
-// DOM Elements
-const landingPage = document.getElementById('landing-page');
-const createWorkItemBox = document.querySelector('.create-work-item-box');
-const dialogOverlay = document.getElementById('dialog-overlay');
-const dialogContent = document.getElementById('dialog-content');
-const workItemDescriptionInput = document.getElementById('work-item-description');
-const cancelBtn = document.getElementById('cancel-btn');
-const createBtn = document.getElementById('create-btn');
-const dialogCloseX = document.getElementById('dialog-close-x');
-const dashboard = document.getElementById('dashboard');
-const tabsContainer = document.getElementById('tabs-container');
-const addTabBtn = document.getElementById('add-tab-btn');
-const fileBtn = document.getElementById('file-btn');
-const fileMenu = document.getElementById('file-menu');
-const saveScenarioBtn = document.getElementById('save-scenario-btn');
-const loadScenarioBtn = document.getElementById('load-scenario-btn');
-const workItemDisplay = document.getElementById('work-item-display');
-const visualizationBench = document.getElementById('visualization-bench');
-const analysisBench = document.getElementById('analysis-bench');
-const toAnalysisBtn = document.getElementById('to-analysis-btn');
-const toVisualizationBtn = document.getElementById('to-visualization-btn');
-const currentTimeEl = document.getElementById('current-time');
+// DOM Elements - will be initialized after DOM loads
+let landingPage, createWorkItemBox, dialogOverlay, dialogContent;
+let workItemDescriptionInput, cancelBtn, createBtn, dialogCloseX;
+let dashboard, tabsContainer, addTabBtn, fileBtn, fileMenu;
+let saveScenarioBtn, loadScenarioBtn, workItemDisplay;
+let visualizationBench, analysisBench, toAnalysisBtn, toVisualizationBtn, currentTimeEl;
 
-// Initialize
-init();
+// Wait for DOM to be fully loaded
+document.addEventListener('DOMContentLoaded', function() {
+    // Initialize DOM elements
+    landingPage = document.getElementById('landing-page');
+    createWorkItemBox = document.querySelector('.create-work-item-box');
+    dialogOverlay = document.getElementById('dialog-overlay');
+    dialogContent = document.getElementById('dialog-content');
+    workItemDescriptionInput = document.getElementById('work-item-description');
+    cancelBtn = document.getElementById('cancel-btn');
+    createBtn = document.getElementById('create-btn');
+    dialogCloseX = document.getElementById('dialog-close-x');
+    dashboard = document.getElementById('dashboard');
+    tabsContainer = document.getElementById('tabs-container');
+    addTabBtn = document.getElementById('add-tab-btn');
+    fileBtn = document.getElementById('file-btn');
+    fileMenu = document.getElementById('file-menu');
+    saveScenarioBtn = document.getElementById('save-scenario-btn');
+    loadScenarioBtn = document.getElementById('load-scenario-btn');
+    workItemDisplay = document.getElementById('work-item-display');
+    visualizationBench = document.getElementById('visualization-bench');
+    analysisBench = document.getElementById('analysis-bench');
+    toAnalysisBtn = document.getElementById('to-analysis-btn');
+    toVisualizationBtn = document.getElementById('to-visualization-btn');
+    currentTimeEl = document.getElementById('current-time');
+
+    // Initialize
+    init();
+});
 
 function init() {
     setupEventListeners();
+    setupVisualizationListeners();
     updateTime();
     setInterval(updateTime, 1000);
 }
@@ -62,12 +78,15 @@ function setupEventListeners() {
         }
     });
     
-    // Work item description sync
-    workItemDisplay.addEventListener('input', updateCurrentScenarioDescription);
-    
     // Page navigation
     toAnalysisBtn.addEventListener('click', () => navigateToPage('analysis'));
     toVisualizationBtn.addEventListener('click', () => navigateToPage('visualization'));
+    
+    // Workspace description edit
+    const editWorkspaceDescBtn = document.getElementById('edit-workspace-desc-btn');
+    if (editWorkspaceDescBtn) {
+        editWorkspaceDescBtn.addEventListener('click', showWorkspaceDescModal);
+    }
 }
 
 // Update time display
@@ -109,7 +128,7 @@ function createWorkItem() {
     const description = workItemDescriptionInput.value.trim();
     
     if (!description) {
-        showNotification('Please enter a description for the work item.', 'error');
+        showNotification('Please enter a description for the workspace.', 'error');
         return;
     }
     
@@ -136,7 +155,9 @@ function createWorkItem() {
     
     renderTabs();
     updateWorkItemDisplay();
-    showNotification('Work item created successfully!', 'success');
+    renderCollectionTable();
+    renderSourcesTable();
+    showNotification('Workspace created successfully!', 'success');
 }
 
 // AI-like Title Generation (Enhanced heuristic)
@@ -156,7 +177,7 @@ function generateTitle(description) {
     
     // If still too short, use default
     if (title.length < 5) {
-        title = 'Work Item ' + (scenarios.length + 1);
+        title = 'Workspace ' + (scenarios.length + 1);
     }
     
     // Capitalize first letter
@@ -215,6 +236,8 @@ function switchToTab(index) {
     currentScenarioIndex = index;
     renderTabs();
     updateWorkItemDisplay();
+    renderCollectionTable();
+    renderSourcesTable();
 }
 
 function deleteTab(index) {
@@ -246,16 +269,58 @@ function deleteTab(index) {
 
 // Work Item Display
 function updateWorkItemDisplay() {
+    const displayEl = document.getElementById('workspace-description-display');
+    
     if (currentScenarioIndex >= 0 && scenarios[currentScenarioIndex]) {
-        workItemDisplay.value = scenarios[currentScenarioIndex].description;
+        const description = scenarios[currentScenarioIndex].description;
+        if (displayEl) {
+            displayEl.textContent = description || 'No description';
+        }
     } else {
-        workItemDisplay.value = '';
+        if (displayEl) {
+            displayEl.textContent = 'No description';
+        }
     }
 }
 
 function updateCurrentScenarioDescription() {
     if (currentScenarioIndex >= 0 && scenarios[currentScenarioIndex]) {
-        scenarios[currentScenarioIndex].description = workItemDisplay.value;
+        const descText = document.getElementById('edit-workspace-desc-text')?.value;
+        if (descText !== undefined) {
+            scenarios[currentScenarioIndex].description = descText;
+        }
+    }
+}
+
+// Show workspace description modal
+function showWorkspaceDescModal() {
+    if (currentScenarioIndex >= 0 && scenarios[currentScenarioIndex]) {
+        const descText = document.getElementById('edit-workspace-desc-text');
+        if (descText) {
+            descText.value = scenarios[currentScenarioIndex].description;
+        }
+        showModal('edit-workspace-desc-modal');
+    }
+}
+
+// Setup workspace description modal
+function setupWorkspaceDescModal() {
+    const cancelBtn = document.getElementById('cancel-workspace-desc');
+    const saveBtn = document.getElementById('save-workspace-desc');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('edit-workspace-desc-modal');
+        });
+    }
+    
+    if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+            updateCurrentScenarioDescription();
+            updateWorkItemDisplay();
+            closeModal('edit-workspace-desc-modal');
+            showNotification('Workspace description updated!', 'success');
+        });
     }
 }
 
@@ -400,7 +465,7 @@ document.addEventListener('keydown', (e) => {
         loadScenario();
     }
     
-    // Ctrl/Cmd + N for new work item
+    // Ctrl/Cmd + N for new workspace
     if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
         e.preventDefault();
         showDialog();
@@ -414,5 +479,1036 @@ document.addEventListener('keydown', (e) => {
         if (!fileMenu.classList.contains('hidden')) {
             fileMenu.classList.add('hidden');
         }
+        closeAllModals();
     }
 });
+
+// ==================== VISUALIZATION BENCH FUNCTIONALITY ====================
+
+// Initialize data structures for each scenario
+function initializeScenarioData(scenarioId) {
+    if (!collectionActions[scenarioId]) {
+        collectionActions[scenarioId] = [];
+    }
+    if (!dataSources[scenarioId]) {
+        dataSources[scenarioId] = [];
+    }
+}
+
+// Setup event listeners for visualization bench
+function setupVisualizationListeners() {
+    // Data Collection buttons
+    const addCollectionBtn = document.getElementById('add-collection-btn');
+    const cancelCollectionType = document.getElementById('cancel-collection-type');
+    const selectGoogleForm = document.getElementById('select-google-form');
+    const selectMeeting = document.getElementById('select-meeting');
+    
+    // Data Source buttons
+    const addSourceBtn = document.getElementById('add-source-btn');
+    const cancelSourceType = document.getElementById('cancel-source-type');
+    const selectDatabase = document.getElementById('select-database');
+    const selectDocuments = document.getElementById('select-documents');
+    const selectDescribe = document.getElementById('select-describe');
+    const selectGoogleFormResponses = document.getElementById('select-google-form-responses');
+    
+    // Collection type modal
+    if (addCollectionBtn) {
+        addCollectionBtn.addEventListener('click', () => showModal('collection-type-modal'));
+    }
+    if (cancelCollectionType) {
+        cancelCollectionType.addEventListener('click', () => closeModal('collection-type-modal'));
+    }
+    if (selectGoogleForm) {
+        selectGoogleForm.addEventListener('click', () => {
+            closeModal('collection-type-modal');
+            showModal('google-form-modal');
+        });
+    }
+    if (selectMeeting) {
+        selectMeeting.addEventListener('click', () => {
+            closeModal('collection-type-modal');
+            showModal('meeting-modal');
+        });
+    }
+    
+    // Source type modal
+    if (addSourceBtn) {
+        addSourceBtn.addEventListener('click', () => showModal('source-type-modal'));
+    }
+    if (cancelSourceType) {
+        cancelSourceType.addEventListener('click', () => closeModal('source-type-modal'));
+    }
+    if (selectDatabase) {
+        selectDatabase.addEventListener('click', () => {
+            closeModal('source-type-modal');
+            showModal('database-modal');
+        });
+    }
+    if (selectDocuments) {
+        selectDocuments.addEventListener('click', () => {
+            closeModal('source-type-modal');
+            showModal('documents-modal');
+        });
+    }
+    if (selectDescribe) {
+        selectDescribe.addEventListener('click', () => {
+            closeModal('source-type-modal');
+            showModal('describe-modal');
+        });
+    }
+    if (selectGoogleFormResponses) {
+        selectGoogleFormResponses.addEventListener('click', () => {
+            closeModal('source-type-modal');
+            showModal('google-form-responses-modal');
+        });
+    }
+    
+    // Google Form modal
+    setupGoogleFormModal();
+    
+    // Meeting modal
+    setupMeetingModal();
+    
+    // Database modal
+    setupDatabaseModal();
+    
+    // Documents modal
+    setupDocumentsModal();
+    
+    // Describe modal
+    setupDescribeModal();
+    
+    // Google Form Responses modal
+    setupGoogleFormResponsesModal();
+    
+    // Workspace description modal
+    setupWorkspaceDescModal();
+}
+
+// Setup Google Form modal
+function setupGoogleFormModal() {
+    const cancelBtn = document.getElementById('cancel-google-form');
+    const generateBtn = document.getElementById('generate-form');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('google-form-modal');
+            clearFormInputs();
+        });
+    }
+    
+    if (generateBtn) {
+        generateBtn.addEventListener('click', () => {
+            const context = document.getElementById('form-context').value;
+            const startDate = document.getElementById('form-start-date').value;
+            const endDate = document.getElementById('form-end-date').value;
+            
+            if (!context || !startDate || !endDate) {
+                showNotification('Please fill in all fields', 'error');
+                return;
+            }
+            
+            const title = generateAITitle(context, 'form');
+            const formLink = `https://forms.google.com/${Math.random().toString(36).substr(2, 9)}`;
+            
+            const action = {
+                id: Date.now(),
+                type: 'form',
+                title: title,
+                startDate: startDate,
+                endDate: endDate,
+                link: formLink,
+                context: context
+            };
+            
+            addCollectionAction(action);
+            closeModal('google-form-modal');
+            clearFormInputs();
+            showNotification('Google Form created successfully!', 'success');
+        });
+    }
+}
+
+// Setup Meeting modal
+function setupMeetingModal() {
+    const cancelBtn = document.getElementById('cancel-meeting');
+    const scheduleBtn = document.getElementById('schedule-meeting');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('meeting-modal');
+            clearFormInputs();
+        });
+    }
+    
+    if (scheduleBtn) {
+        scheduleBtn.addEventListener('click', () => {
+            const emails = document.getElementById('meeting-emails').value;
+            const datetime = document.getElementById('meeting-datetime').value;
+            
+            if (!emails || !datetime) {
+                showNotification('Please fill in all fields', 'error');
+                return;
+            }
+            
+            const title = generateAITitle(emails, 'meeting');
+            
+            const action = {
+                id: Date.now(),
+                type: 'meeting',
+                title: title,
+                datetime: datetime,
+                recipients: emails.split(',').map(e => e.trim())
+            };
+            
+            addCollectionAction(action);
+            closeModal('meeting-modal');
+            clearFormInputs();
+            showNotification('Meeting scheduled successfully!', 'success');
+        });
+    }
+}
+
+// Setup Database modal
+function setupDatabaseModal() {
+    const cancelBtn = document.getElementById('cancel-database');
+    const connectBtn = document.getElementById('connect-database');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('database-modal');
+            clearFormInputs();
+        });
+    }
+    
+    if (connectBtn) {
+        connectBtn.addEventListener('click', () => {
+            const dbName = document.getElementById('db-name').value;
+            const tableName = document.getElementById('db-table').value;
+            const description = document.getElementById('db-description').value;
+            
+            if (!dbName || !tableName || !description) {
+                showNotification('Please fill in all fields', 'error');
+                return;
+            }
+            
+            const aiDescription = generateAITitle(description, 'database');
+            
+            const source = {
+                id: Date.now(),
+                type: 'database',
+                description: aiDescription,
+                source: `${dbName}.${tableName}`,
+                fullDescription: description,
+                dbName: dbName,
+                tableName: tableName
+            };
+            
+            addDataSource(source);
+            closeModal('database-modal');
+            clearFormInputs();
+            showNotification('Database connected successfully!', 'success');
+        });
+    }
+}
+
+// Setup Documents modal
+function setupDocumentsModal() {
+    const cancelBtn = document.getElementById('cancel-documents');
+    const uploadBtn = document.getElementById('upload-documents');
+    const fileInput = document.getElementById('file-upload');
+    const browseBtn = document.getElementById('browse-files');
+    const dropZone = document.getElementById('file-drop-zone');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('documents-modal');
+            uploadedFiles = [];
+            updateFileList();
+        });
+    }
+    
+    if (browseBtn) {
+        browseBtn.addEventListener('click', () => {
+            fileInput.click();
+        });
+    }
+    
+    if (fileInput) {
+        fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+    }
+    
+    if (dropZone) {
+        dropZone.addEventListener('click', () => {
+            fileInput.click();
+        });
+        
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-orange-500');
+        });
+        
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('border-orange-500');
+        });
+        
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-orange-500');
+            handleFiles(e.dataTransfer.files);
+        });
+    }
+    
+    if (uploadBtn) {
+        uploadBtn.addEventListener('click', () => {
+            if (uploadedFiles.length === 0) {
+                showNotification('Please select files to upload', 'error');
+                return;
+            }
+            
+            uploadedFiles.forEach(file => {
+                const source = {
+                    id: Date.now() + Math.random(),
+                    type: 'document',
+                    description: `Uploaded document: ${file.name}`,
+                    source: file.name,
+                    fileSize: file.size,
+                    fileType: file.type
+                };
+                
+                addDataSource(source);
+            });
+            
+            closeModal('documents-modal');
+            uploadedFiles = [];
+            updateFileList();
+            showNotification('Documents uploaded successfully!', 'success');
+        });
+    }
+}
+
+function handleFiles(files) {
+    uploadedFiles = [...uploadedFiles, ...Array.from(files)];
+    updateFileList();
+}
+
+function updateFileList() {
+    const fileList = document.getElementById('file-list');
+    if (!fileList) return;
+    
+    fileList.innerHTML = '';
+    
+    uploadedFiles.forEach((file, index) => {
+        const fileItem = document.createElement('div');
+        fileItem.className = 'flex items-center justify-between p-2 bg-gray-50 rounded-lg';
+        fileItem.innerHTML = `
+            <div class="flex items-center gap-2">
+                <i class="fas fa-file text-gray-400"></i>
+                <span class="text-sm text-gray-700">${file.name}</span>
+                <span class="text-xs text-gray-500">(${formatFileSize(file.size)})</span>
+            </div>
+            <button class="text-red-600 hover:text-red-700" onclick="removeFile(${index})">
+                <i class="fas fa-times"></i>
+            </button>
+        `;
+        fileList.appendChild(fileItem);
+    });
+}
+
+function removeFile(index) {
+    uploadedFiles.splice(index, 1);
+    updateFileList();
+}
+
+function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+// Setup Describe modal
+function setupDescribeModal() {
+    const cancelBtn = document.getElementById('cancel-describe');
+    const saveBtn = document.getElementById('save-describe');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('describe-modal');
+            clearFormInputs();
+        });
+    }
+    
+    if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+            const text = document.getElementById('describe-text').value;
+            
+            if (!text) {
+                showNotification('Please enter a description', 'error');
+                return;
+            }
+            
+            const aiDescription = generateAITitle(text, 'describe');
+            const preview = text.length > 50 ? text.substring(0, 50) + '...' : text;
+            
+            const source = {
+                id: Date.now(),
+                type: 'description',
+                description: aiDescription,
+                source: preview,
+                fullText: text
+            };
+            
+            addDataSource(source);
+            closeModal('describe-modal');
+            clearFormInputs();
+            showNotification('Description saved successfully!', 'success');
+        });
+    }
+}
+
+// Setup Google Form Responses modal
+function setupGoogleFormResponsesModal() {
+    const cancelBtn = document.getElementById('cancel-google-form-responses');
+    const saveBtn = document.getElementById('save-google-form-responses');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('google-form-responses-modal');
+            clearFormInputs();
+        });
+    }
+    
+    if (saveBtn) {
+        saveBtn.addEventListener('click', async () => {
+            const link = document.getElementById('google-form-link').value;
+            
+            if (!link) {
+                showNotification('Please enter a Google Form link', 'error');
+                return;
+            }
+            
+            // Basic URL validation
+            if (!link.includes('google.com/forms') && !link.includes('docs.google.com')) {
+                showNotification('Please enter a valid Google Form or Sheets link', 'error');
+                return;
+            }
+            
+            // Show loading notification
+            showNotification('Uploading Google Form responses...', 'info');
+            
+            try {
+                // Send to server to download the CSV
+                const response = await fetch('http://localhost:6001/api/data-sources', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        type: 'google-form-responses',
+                        description: 'Google Form Responses',
+                        source: link
+                    })
+                });
+                
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || 'Failed to download Google Form');
+                }
+                
+                const serverSource = await response.json();
+                
+                // Add to local data sources
+                const source = {
+                    id: Date.now(),
+                    type: 'google-form-responses',
+                    description: 'Google Form Responses',
+                    source: link,
+                    link: link
+                };
+                
+                addDataSource(source);
+                closeModal('google-form-responses-modal');
+                clearFormInputs();
+                showNotification('Google Form responses uploaded successfully!', 'success');
+                
+            } catch (error) {
+                console.error('Error downloading Google Form:', error);
+                showNotification(error.message || 'Failed to upload Google Form. Please check the link and try again.', 'error');
+            }
+        });
+    }
+}
+
+// Add collection action to table
+function addCollectionAction(action) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    initializeScenarioData(scenarioId);
+    collectionActions[scenarioId].push(action);
+    renderCollectionTable();
+}
+
+// Add data source to table
+function addDataSource(source) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    initializeScenarioData(scenarioId);
+    dataSources[scenarioId].push(source);
+    renderSourcesTable();
+}
+
+// Render collection actions table
+function renderCollectionTable() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const tbody = document.getElementById('collection-table-body');
+    const emptyState = document.getElementById('collection-empty');
+    
+    if (!tbody || !scenarioId) return;
+    
+    const actions = collectionActions[scenarioId] || [];
+    
+    tbody.innerHTML = '';
+    
+    if (actions.length === 0) {
+        emptyState?.classList.remove('hidden');
+    } else {
+        emptyState?.classList.add('hidden');
+        
+        actions.forEach(action => {
+            const row = document.createElement('tr');
+            row.className = 'hover:bg-gray-50';
+            
+            if (action.type === 'form') {
+                row.innerHTML = `
+                    <td class="px-4 py-3 text-sm text-gray-900">${action.title}</td>
+                    <td class="px-4 py-3 text-sm text-gray-600">${action.startDate} - ${action.endDate}</td>
+                    <td class="px-4 py-3 text-sm">
+                        <a href="${action.link}" target="_blank" class="text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-1">
+                            <i class="fas fa-external-link-alt text-xs"></i>
+                            <span>Form Link</span>
+                        </a>
+                    </td>
+                    <td class="px-4 py-3 text-sm">
+                        <button onclick="deleteCollectionAction(${action.id})" class="text-red-600 hover:text-red-800">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </td>
+                `;
+            } else if (action.type === 'meeting') {
+                const dateTime = new Date(action.datetime).toLocaleString();
+                const recipients = action.recipients.join(', ');
+                row.innerHTML = `
+                    <td class="px-4 py-3 text-sm text-gray-900">${action.title}</td>
+                    <td class="px-4 py-3 text-sm text-gray-600">${dateTime}</td>
+                    <td class="px-4 py-3 text-sm text-gray-600" title="${recipients}">${recipients.length > 40 ? recipients.substring(0, 40) + '...' : recipients}</td>
+                    <td class="px-4 py-3 text-sm">
+                        <button onclick="deleteCollectionAction(${action.id})" class="text-red-600 hover:text-red-800">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </td>
+                `;
+            }
+            
+            tbody.appendChild(row);
+        });
+    }
+}
+
+// Render data sources table
+function renderSourcesTable() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const tbody = document.getElementById('sources-table-body');
+    const emptyState = document.getElementById('sources-empty');
+    
+    if (!tbody || !scenarioId) return;
+    
+    const sources = dataSources[scenarioId] || [];
+    
+    tbody.innerHTML = '';
+    
+    if (sources.length === 0) {
+        emptyState?.classList.remove('hidden');
+    } else {
+        emptyState?.classList.add('hidden');
+        
+        sources.forEach(source => {
+            const row = document.createElement('tr');
+            row.className = 'hover:bg-blue-50 cursor-pointer transition-colors';
+            row.style.height = '60px';
+            row.onclick = () => editDataSource(source.id);
+            
+            row.innerHTML = `
+                <td class="px-4 py-4 text-sm text-gray-900">${source.description}</td>
+                <td class="px-4 py-4 text-sm text-gray-600 font-mono">${source.source}</td>
+                <td class="px-4 py-4 text-sm">
+                    <button onclick="event.stopPropagation(); deleteDataSource(${source.id})" class="text-red-600 hover:text-red-800">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </td>
+            `;
+            
+            tbody.appendChild(row);
+        });
+    }
+}
+
+// Delete collection action
+window.deleteCollectionAction = function(actionId) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    collectionActions[scenarioId] = collectionActions[scenarioId].filter(a => a.id !== actionId);
+    renderCollectionTable();
+    showNotification('Action deleted', 'info');
+};
+
+// Delete data source
+window.deleteDataSource = function(sourceId) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    dataSources[scenarioId] = dataSources[scenarioId].filter(s => s.id !== sourceId);
+    renderSourcesTable();
+    showNotification('Data source deleted', 'info');
+};
+
+// Edit data source
+function editDataSource(sourceId) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const source = dataSources[scenarioId].find(s => s.id === sourceId);
+    if (!source) return;
+    
+    // Show edit modal based on type
+    if (source.type === 'database') {
+        document.getElementById('db-name').value = source.dbName;
+        document.getElementById('db-table').value = source.tableName;
+        document.getElementById('db-description').value = source.fullDescription;
+        showModal('database-modal');
+    } else if (source.type === 'description') {
+        document.getElementById('describe-text').value = source.fullText;
+        showModal('describe-modal');
+    }
+    
+    // Delete old entry when editing
+    dataSources[scenarioId] = dataSources[scenarioId].filter(s => s.id !== sourceId);
+}
+
+// Generate AI title
+function generateAITitle(text, type) {
+    // Simple AI-like title generation
+    const words = text.trim().split(/\s+/);
+    let title = '';
+    
+    if (type === 'form') {
+        title = 'Survey: ' + words.slice(0, 5).join(' ');
+    } else if (type === 'meeting') {
+        title = 'Meeting with stakeholders';
+    } else if (type === 'database') {
+        title = words.slice(0, 6).join(' ');
+    } else if (type === 'describe') {
+        title = words.slice(0, 8).join(' ');
+    }
+    
+    if (title.length > 60) {
+        title = title.substring(0, 60) + '...';
+    }
+    
+    return title || 'Untitled';
+}
+
+// Modal helpers
+function showModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.classList.remove('hidden');
+    }
+}
+
+function closeModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.classList.add('hidden');
+    }
+}
+
+function closeAllModals() {
+    const modals = [
+        'collection-type-modal',
+        'google-form-modal',
+        'meeting-modal',
+        'source-type-modal',
+        'database-modal',
+        'documents-modal',
+        'describe-modal',
+        'edit-visualization-modal',
+        'edit-workspace-desc-modal'
+    ];
+    
+    modals.forEach(modalId => closeModal(modalId));
+}
+
+function clearFormInputs() {
+    // Clear all form inputs
+    const inputs = [
+        'form-context', 'form-start-date', 'form-end-date',
+        'meeting-emails', 'meeting-datetime',
+        'db-name', 'db-table', 'db-description',
+        'describe-text'
+    ];
+    
+    inputs.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    
+    const fileInput = document.getElementById('file-upload');
+    if (fileInput) fileInput.value = '';
+    
+    uploadedFiles = [];
+    updateFileList();
+}
+
+// ==================== VISUALIZATIONS FUNCTIONALITY ====================
+
+let currentEditingVizId = null;
+
+// Initialize visualizations data for each scenario
+function initializeVisualizationData(scenarioId) {
+    if (!visualizations[scenarioId]) {
+        visualizations[scenarioId] = [];
+    }
+    if (!chatMessages[scenarioId]) {
+        chatMessages[scenarioId] = [];
+    }
+}
+
+// Setup chat interface listeners
+function setupChatInterface() {
+    const chatInput = document.getElementById('chat-input');
+    const sendBtn = document.getElementById('send-chat-btn');
+    
+    if (!chatInput || !sendBtn) return;
+    
+    const sendMessage = () => {
+        const message = chatInput.value.trim();
+        if (!message) return;
+        
+        addChatMessage('user', message);
+        chatInput.value = '';
+        
+        // Simulate AI response
+        setTimeout(() => {
+            handleAIResponse(message);
+        }, 1000);
+    };
+    
+    sendBtn.addEventListener('click', sendMessage);
+    chatInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+            sendMessage();
+        }
+    });
+}
+
+// Add chat message
+function addChatMessage(sender, message) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    initializeVisualizationData(scenarioId);
+    
+    const chatMsg = {
+        id: Date.now(),
+        sender: sender, // 'user' or 'ai'
+        message: message,
+        timestamp: new Date()
+    };
+    
+    chatMessages[scenarioId].push(chatMsg);
+    renderChatMessage(chatMsg);
+}
+
+// Render chat message
+function renderChatMessage(chatMsg) {
+    const chatMessagesContainer = document.getElementById('chat-messages');
+    if (!chatMessagesContainer) return;
+    
+    const messageDiv = document.createElement('div');
+    messageDiv.className = 'flex gap-3';
+    
+    if (chatMsg.sender === 'user') {
+        messageDiv.innerHTML = `
+            <div class="flex-1"></div>
+            <div class="flex-1 flex justify-end">
+                <div class="bg-purple-600 text-white rounded-lg p-3 shadow-sm max-w-md">
+                    <p class="text-sm">${chatMsg.message}</p>
+                </div>
+            </div>
+            <div class="w-8 h-8 rounded-full bg-gray-600 flex items-center justify-center text-white text-sm flex-shrink-0">
+                <i class="fas fa-user"></i>
+            </div>
+        `;
+    } else {
+        messageDiv.innerHTML = `
+            <div class="w-8 h-8 rounded-full bg-purple-600 flex items-center justify-center text-white text-sm flex-shrink-0">
+                <i class="fas fa-robot"></i>
+            </div>
+            <div class="flex-1">
+                <div class="bg-white rounded-lg p-3 shadow-sm border border-gray-200 max-w-md">
+                    <p class="text-sm text-gray-700">${chatMsg.message}</p>
+                </div>
+            </div>
+            <div class="flex-1"></div>
+        `;
+    }
+    
+    chatMessagesContainer.appendChild(messageDiv);
+    chatMessagesContainer.scrollTop = chatMessagesContainer.scrollHeight;
+}
+
+// Handle AI response
+async function handleAIResponse(userMessage) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    try {
+        // Send message to Python server
+        const response = await fetch('http://localhost:6001/api/chat', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ message: userMessage })
+        });
+        
+        if (!response.ok) {
+            throw new Error('Server error');
+        }
+        
+        const data = await response.json();
+        
+        // If a visualization was created, add it to the list
+        if (data.visualization) {
+            const viz = {
+                id: Date.now(),
+                description: data.visualization.description,
+                type: data.visualization.type
+            };
+            
+            visualizations[scenarioId].push(viz);
+            renderVisualizationsTable();
+        }
+        
+        // Add AI response to chat
+        addChatMessage('ai', data.response);
+        
+    } catch (error) {
+        console.error('Error communicating with server:', error);
+        
+        // Fallback to local processing if server is not available
+        handleAIResponseLocal(userMessage);
+    }
+}
+
+// Local fallback AI response handler
+function handleAIResponseLocal(userMessage) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    // Simple AI logic to determine visualization type
+    let vizType = 'graph';
+    let description = userMessage;
+    
+    if (userMessage.toLowerCase().includes('calculate') || userMessage.toLowerCase().includes('sum') || userMessage.toLowerCase().includes('average')) {
+        vizType = 'calculation';
+    } else if (userMessage.toLowerCase().includes('excel') || userMessage.toLowerCase().includes('spreadsheet') || userMessage.toLowerCase().includes('table')) {
+        vizType = 'excel';
+    } else if (userMessage.toLowerCase().includes('chart') || userMessage.toLowerCase().includes('graph') || userMessage.toLowerCase().includes('plot')) {
+        vizType = 'graph';
+    }
+    
+    // Create visualization
+    const viz = {
+        id: Date.now(),
+        description: description,
+        type: vizType
+    };
+    
+    visualizations[scenarioId].push(viz);
+    renderVisualizationsTable();
+    
+    // AI response
+    const typeIcon = vizType === 'graph' ? '<i class="fas fa-chart-line"></i>' : vizType === 'calculation' ? '<i class="fas fa-calculator"></i>' : '<i class="fas fa-file-excel"></i>';
+    const aiResponse = `I've created a ${vizType} visualization for you: "${description}". ${typeIcon} You can edit or delete it from the table above.`;
+    
+    addChatMessage('ai', aiResponse);
+}
+
+// Render visualizations table
+function renderVisualizationsTable() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const tbody = document.getElementById('visualizations-table-body');
+    const emptyState = document.getElementById('visualizations-empty');
+    
+    if (!tbody || !scenarioId) return;
+    
+    const vizList = visualizations[scenarioId] || [];
+    
+    tbody.innerHTML = '';
+    
+    if (vizList.length === 0) {
+        emptyState?.classList.remove('hidden');
+    } else {
+        emptyState?.classList.add('hidden');
+        
+        vizList.forEach(viz => {
+            const row = document.createElement('tr');
+            row.className = 'hover:bg-purple-50 transition-colors';
+            
+            const typeIcon = viz.type === 'graph' ? '<i class="fas fa-chart-line"></i>' : viz.type === 'calculation' ? '<i class="fas fa-calculator"></i>' : '<i class="fas fa-file-excel"></i>';
+            const typeName = viz.type.charAt(0).toUpperCase() + viz.type.slice(1);
+            
+            row.innerHTML = `
+                <td colspan="3" class="px-4 py-3">
+                    <div class="flex items-center justify-between gap-4">
+                        <div class="flex-1 text-sm text-gray-900">${viz.description}</div>
+                        <div class="text-sm text-gray-600">
+                            <span class="inline-flex items-center gap-1">
+                                <span>${typeIcon}</span>
+                                <span>${typeName}</span>
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button onclick="editVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Edit">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button onclick="deleteVisualization(${viz.id})" class="text-red-600 hover:text-red-800 transition-colors" title="Delete">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-center mt-2 mb-1">
+                        <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                        <span class="px-3 text-xs text-gray-400 italic">click to view</span>
+                        <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                    </div>
+                </td>
+            `;
+            
+            tbody.appendChild(row);
+        });
+    }
+}
+
+// Edit visualization
+window.editVisualization = function(vizId) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const viz = visualizations[scenarioId].find(v => v.id === vizId);
+    if (!viz) return;
+    
+    currentEditingVizId = vizId;
+    
+    document.getElementById('edit-viz-description').value = viz.description;
+    document.getElementById('edit-viz-type').value = viz.type;
+    
+    showModal('edit-visualization-modal');
+};
+
+// Delete visualization
+window.deleteVisualization = function(vizId) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    visualizations[scenarioId] = visualizations[scenarioId].filter(v => v.id !== vizId);
+    renderVisualizationsTable();
+    showNotification('Visualization deleted', 'info');
+};
+
+// Setup edit visualization modal
+function setupEditVisualizationModal() {
+    const cancelBtn = document.getElementById('cancel-edit-viz');
+    const saveBtn = document.getElementById('save-edit-viz');
+    
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            closeModal('edit-visualization-modal');
+            currentEditingVizId = null;
+        });
+    }
+    
+    if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+            const scenarioId = scenarios[currentScenarioIndex]?.id;
+            if (!scenarioId || !currentEditingVizId) return;
+            
+            const description = document.getElementById('edit-viz-description').value.trim();
+            const type = document.getElementById('edit-viz-type').value;
+            
+            if (!description) {
+                showNotification('Please enter a description', 'error');
+                return;
+            }
+            
+            const viz = visualizations[scenarioId].find(v => v.id === currentEditingVizId);
+            if (viz) {
+                viz.description = description;
+                viz.type = type;
+            }
+            
+            renderVisualizationsTable();
+            closeModal('edit-visualization-modal');
+            currentEditingVizId = null;
+            showNotification('Visualization updated successfully!', 'success');
+        });
+    }
+}
+
+// Update switchToTab to render visualizations
+const originalSwitchToTab = switchToTab;
+switchToTab = function(index) {
+    originalSwitchToTab(index);
+    renderVisualizationsTable();
+    renderChatHistory();
+};
+
+// Update createWorkItem to initialize visualizations
+const originalCreateWorkItem = createWorkItem;
+createWorkItem = function() {
+    originalCreateWorkItem();
+    renderVisualizationsTable();
+    renderChatHistory();
+};
+
+// Render chat history when switching tabs
+function renderChatHistory() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const chatMessagesContainer = document.getElementById('chat-messages');
+    
+    if (!chatMessagesContainer || !scenarioId) return;
+    
+    // Clear current messages (keep initial AI message)
+    const messages = chatMessagesContainer.querySelectorAll('.flex.gap-3');
+    messages.forEach((msg, index) => {
+        if (index > 0) msg.remove(); // Keep the first welcome message
+    });
+    
+    // Render stored messages
+    const messages_list = chatMessages[scenarioId] || [];
+    messages_list.forEach(msg => {
+        renderChatMessage(msg);
+    });
+}
+
+// Initialize chat interface and edit modal
+setTimeout(() => {
+    setupChatInterface();
+    setupEditVisualizationModal();
+}, 100);
