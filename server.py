@@ -580,16 +580,8 @@ Generate a very brief description of what the user asked for (5-8 words maximum)
         
         visualizations.append(visualization)
         
-        # Generate response message
-        response_message = f"""I've executed the following SQL query:
-
-```sql
-{sql_query}
-```
-
-Results: {len(results)} rows exported to CSV file.
-
-The file has been added to your visualizations table and is ready for download."""
+        # Generate simple affirmative response
+        response_message = f"Done! The CSV file with {len(results)} rows is now available in your visualizations."
         
         print(f"CSV exported to: {filepath}")
         return response_message, filename, visualization

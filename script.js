@@ -275,15 +275,22 @@ function deleteTab(index) {
 // Work Item Display
 function updateWorkItemDisplay() {
     const displayEl = document.getElementById('workspace-description-display');
+    const displayElAnalysis = document.getElementById('workspace-description-display-analysis');
     
     if (currentScenarioIndex >= 0 && scenarios[currentScenarioIndex]) {
         const description = scenarios[currentScenarioIndex].description;
         if (displayEl) {
             displayEl.textContent = description || 'No description';
         }
+        if (displayElAnalysis) {
+            displayElAnalysis.textContent = description || 'No description';
+        }
     } else {
         if (displayEl) {
             displayEl.textContent = 'No description';
+        }
+        if (displayElAnalysis) {
+            displayElAnalysis.textContent = 'No description';
         }
     }
 }
@@ -1895,6 +1902,17 @@ window.viewVisualization = async function(downloadUrl, isChart, filename, sqlQue
             // Insert table
             document.getElementById('csv-table-container').innerHTML = tableHTML;
             
+            // Show SQL query if available
+            const sqlQueryContainer = document.getElementById('csv-sql-section');
+            const sqlQueryPre = document.getElementById('csv-sql-query');
+            
+            if (sqlQuery && sqlQuery.trim()) {
+                sqlQueryPre.textContent = sqlQuery;
+                sqlQueryContainer.classList.remove('hidden');
+            } else {
+                sqlQueryContainer.classList.add('hidden');
+            }
+            
             // Set download button
             const downloadBtn = document.getElementById('download-csv-btn');
             downloadBtn.href = downloadUrl;
@@ -2190,25 +2208,34 @@ async function autoGenerateTaskSuggestions() {
     messagesContainer.scrollTop = messagesContainer.scrollHeight;
     
     try {
-        // Build detailed context with visualization metadata
-        let contextMessage = 'Based on the following visualizations, suggest high-level tasks with subtasks. For each task, explain which visualization(s) it relates to and why.\n\nVisualizations:\n';
+        // Filter to only include charts (visualizations with chart_data metadata)
+        const chartVizList = vizList.filter(viz => 
+            viz.metadata && viz.metadata.chart_data
+        );
         
-        vizList.forEach((viz, index) => {
+        if (chartVizList.length === 0) {
+            // No charts available, don't auto-generate
+            messagesContainer.removeChild(typingDiv);
+            return;
+        }
+        
+        // Build detailed context with chart visualization metadata only
+        let contextMessage = 'Based on the following chart visualizations, suggest high-level tasks with subtasks. For each task, explain which visualization(s) it relates to and why.\n\nChart Visualizations:\n';
+        
+        chartVizList.forEach((viz, index) => {
             contextMessage += `\n${index + 1}. "${viz.description}" (Type: ${viz.type})`;
-            if (viz.metadata && Object.keys(viz.metadata).length > 0) {
-                if (viz.metadata.user_query) {
-                    contextMessage += `\n   Original Query: ${viz.metadata.user_query}`;
-                }
-                if (viz.metadata.sql_query) {
-                    contextMessage += `\n   SQL Query: ${viz.metadata.sql_query}`;
-                }
-                if (viz.metadata.chart_data) {
-                    contextMessage += `\n   Chart Data: ${JSON.stringify(viz.metadata.chart_data)}`;
-                }
+            if (viz.metadata.user_query) {
+                contextMessage += `\n   Original Query: ${viz.metadata.user_query}`;
+            }
+            if (viz.metadata.sql_query) {
+                contextMessage += `\n   SQL Query: ${viz.metadata.sql_query}`;
+            }
+            if (viz.metadata.chart_data) {
+                contextMessage += `\n   Chart Data: ${JSON.stringify(viz.metadata.chart_data)}`;
             }
         });
         
-        contextMessage += '\n\nPlease provide:\n1. A conversational explanation of what you see in these visualizations\n2. Specific correlations between each suggested task and the relevant visualization(s)\n3. A JSON array of tasks at the end in this format: [{"title": "Task name", "subtasks": ["subtask 1", "subtask 2"], "source": "Visualization #X: description"}]';
+        contextMessage += '\n\nPlease provide:\n1. A conversational explanation of what you see in these chart visualizations\n2. Specific correlations between each suggested task and the relevant chart visualization(s)\n3. A JSON array of tasks at the end in this format: [{"title": "Task name", "subtasks": ["subtask 1", "subtask 2"], "source": "Visualization #X: description"}]';
         
         // Send to Analysis Assistant endpoint
         const response = await fetch('http://localhost:6001/api/analysis-chat', {
@@ -2230,8 +2257,27 @@ async function autoGenerateTaskSuggestions() {
         // Remove JSON from the response text before displaying
         let displayResponse = data.response;
         if (extractedTasks) {
-            // Remove the JSON array from the response
-            displayResponse = data.response.replace(/\[[\s\S]*?\{[\s\S]*?"title"[\s\S]*?\}[\s\S]*?\]/g, '').trim();
+            // Find and remove the JSON array from the response
+            const arrayStart = data.response.indexOf('[');
+            if (arrayStart !== -1) {
+                // Find the matching closing bracket
+                let bracketCount = 0;
+                let arrayEnd = -1;
+                for (let i = arrayStart; i < data.response.length; i++) {
+                    if (data.response[i] === '[') bracketCount++;
+                    if (data.response[i] === ']') {
+                        bracketCount--;
+                        if (bracketCount === 0) {
+                            arrayEnd = i + 1;
+                            break;
+                        }
+                    }
+                }
+                if (arrayEnd !== -1) {
+                    displayResponse = data.response.substring(0, arrayStart) + data.response.substring(arrayEnd);
+                    displayResponse = displayResponse.trim();
+                }
+            }
         }
         
         // Add AI response (without JSON)
@@ -2306,22 +2352,34 @@ async function sendAnalysisChatMessage() {
     messagesContainer.scrollTop = messagesContainer.scrollHeight;
     
     try {
-        // Build context with all visualization metadata
+        // Filter to only include charts (visualizations with chart_data metadata)
         const vizList = visualizations[scenarioId] || [];
+        const chartVizList = vizList.filter(viz => 
+            viz.metadata && viz.metadata.chart_data
+        );
+        
         let contextMessage = message;
         
         // Check if user is asking for task generation
         const isTaskRequest = /generate|suggest|create|give me|show me.*task/i.test(message);
         
-        if (isTaskRequest && vizList.length > 0) {
-            contextMessage += '\n\nVisualization Metadata:\n';
-            vizList.forEach((viz, index) => {
+        if (isTaskRequest && chartVizList.length > 0) {
+            contextMessage += '\n\nChart Visualization Metadata:\n';
+            chartVizList.forEach((viz, index) => {
                 contextMessage += `\n${index + 1}. ${viz.description} (${viz.type})`;
-                if (viz.metadata && Object.keys(viz.metadata).length > 0) {
-                    contextMessage += `\n   Metadata: ${JSON.stringify(viz.metadata)}`;
+                if (viz.metadata.user_query) {
+                    contextMessage += `\n   Original Query: ${viz.metadata.user_query}`;
+                }
+                if (viz.metadata.sql_query) {
+                    contextMessage += `\n   SQL Query: ${viz.metadata.sql_query}`;
+                }
+                if (viz.metadata.chart_data) {
+                    contextMessage += `\n   Chart Data: ${JSON.stringify(viz.metadata.chart_data)}`;
                 }
             });
-            contextMessage += '\n\nPlease analyze the visualizations and suggest a JSON list of high-level tasks with subtasks. Format: [{"title": "Task name", "subtasks": ["subtask 1", "subtask 2"]}]';
+            contextMessage += '\n\nPlease analyze the chart visualizations and suggest a JSON list of high-level tasks with subtasks. Format: [{"title": "Task name", "subtasks": ["subtask 1", "subtask 2"], "source": "Visualization #X: description"}]';
+        } else if (isTaskRequest && chartVizList.length === 0) {
+            contextMessage += '\n\nNote: There are no chart visualizations available yet. Please create some charts first before requesting task generation.';
         }
         
         // Send to Analysis Assistant endpoint
@@ -2347,8 +2405,27 @@ async function sendAnalysisChatMessage() {
         // Remove JSON from the response text before displaying
         let displayResponse = data.response;
         if (extractedTasks) {
-            // Remove the JSON array from the response
-            displayResponse = data.response.replace(/\[[\s\S]*?\{[\s\S]*?"title"[\s\S]*?\}[\s\S]*?\]/g, '').trim();
+            // Find and remove the JSON array from the response
+            const arrayStart = data.response.indexOf('[');
+            if (arrayStart !== -1) {
+                // Find the matching closing bracket
+                let bracketCount = 0;
+                let arrayEnd = -1;
+                for (let i = arrayStart; i < data.response.length; i++) {
+                    if (data.response[i] === '[') bracketCount++;
+                    if (data.response[i] === ']') {
+                        bracketCount--;
+                        if (bracketCount === 0) {
+                            arrayEnd = i + 1;
+                            break;
+                        }
+                    }
+                }
+                if (arrayEnd !== -1) {
+                    displayResponse = data.response.substring(0, arrayStart) + data.response.substring(arrayEnd);
+                    displayResponse = displayResponse.trim();
+                }
+            }
         }
         
         // Add AI response (without JSON)
@@ -2380,21 +2457,47 @@ function extractTasksFromResponse(responseText) {
         // Log the response for debugging
         console.log('Attempting to extract tasks from response:', responseText);
         
-        // Try multiple patterns to find JSON array
-        // Pattern 1: Look for array with curly braces
-        let jsonMatch = responseText.match(/\[\s*\{[\s\S]*?\}\s*\]/);
+        // Find the start of the JSON array
+        const arrayStart = responseText.indexOf('[');
+        if (arrayStart === -1) {
+            console.log('No JSON array found in response');
+            return null;
+        }
         
-        if (jsonMatch) {
-            console.log('Found JSON match:', jsonMatch[0]);
-            const tasksArray = JSON.parse(jsonMatch[0]);
-            // Validate structure
-            if (Array.isArray(tasksArray) && tasksArray.length > 0 && tasksArray.every(t => t.title)) {
-                console.log('Successfully extracted tasks:', tasksArray);
-                return tasksArray;
+        // Extract everything from [ to the end and try to parse
+        const jsonCandidate = responseText.substring(arrayStart);
+        
+        // Find the matching closing bracket
+        let bracketCount = 0;
+        let arrayEnd = -1;
+        for (let i = 0; i < jsonCandidate.length; i++) {
+            if (jsonCandidate[i] === '[') bracketCount++;
+            if (jsonCandidate[i] === ']') {
+                bracketCount--;
+                if (bracketCount === 0) {
+                    arrayEnd = i + 1;
+                    break;
+                }
             }
         }
         
-        console.log('No valid JSON array found in response');
+        if (arrayEnd === -1) {
+            console.log('No closing bracket found for JSON array');
+            return null;
+        }
+        
+        const jsonString = jsonCandidate.substring(0, arrayEnd);
+        console.log('Found JSON string:', jsonString);
+        
+        const tasksArray = JSON.parse(jsonString);
+        
+        // Validate structure
+        if (Array.isArray(tasksArray) && tasksArray.length > 0 && tasksArray.every(t => t.title)) {
+            console.log('Successfully extracted tasks:', tasksArray);
+            return tasksArray;
+        }
+        
+        console.log('JSON array does not have valid task structure');
     } catch (e) {
         console.error('Failed to extract tasks from response:', e);
         console.error('Response text was:', responseText);

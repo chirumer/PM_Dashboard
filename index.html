@@ -310,26 +310,31 @@
                 <!-- Navigation Button -->
                 <div class="border-t border-gray-200 p-4" style="background-color: rgba(255, 255, 255, 0.1); backdrop-filter: blur(8px);">
                     <div class="max-w-7xl mx-auto flex items-center justify-between">
-                        <!-- Workspace Description -->
-                        <div class="flex items-center gap-3 flex-1 mr-6">
+                        <!-- Empty space for balance -->
+                        <div class="flex-1"></div>
+                        
+                        <!-- Workspace Description (Centered) -->
+                        <div class="flex items-center gap-3 flex-1 justify-center">
                             <span class="text-xs font-semibold text-slate-700 uppercase tracking-wide whitespace-nowrap">
                                 <i class="fas fa-info-circle mr-1"></i>Workspace Description:
                             </span>
-                            <div class="flex items-center gap-2 flex-1">
-                                <p id="workspace-description-display" class="text-sm text-gray-700 truncate">
+                            <div class="flex items-center gap-2">
+                                <p id="workspace-description-display" class="text-sm text-gray-700">
                                     No description
                                 </p>
-                                <button id="edit-workspace-desc-btn" class="px-2 py-1 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-all flex-shrink-0" title="Edit description">
+                                <button id="edit-workspace-desc-btn" class="px-2 py-1 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-all" title="Edit description">
                                     <i class="fas fa-edit"></i>
                                 </button>
                             </div>
                         </div>
                         
-                        <!-- Navigation Button -->
-                        <button id="to-analysis-btn" class="px-6 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-all duration-200 hover:shadow-lg flex items-center gap-2 flex-shrink-0">
-                            <span>Analysis Bench</span>
-                            <i class="fas fa-arrow-right"></i>
-                        </button>
+                        <!-- Navigation Button (Right) -->
+                        <div class="flex-1 flex justify-end">
+                            <button id="to-analysis-btn" class="px-6 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-all duration-200 hover:shadow-lg flex items-center gap-2">
+                                <span>Analysis Bench</span>
+                                <i class="fas fa-arrow-right"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -430,11 +435,27 @@
 
                 <!-- Navigation Button -->
                 <div class="bg-white border-t border-gray-200 p-4">
-                    <div class="max-w-7xl mx-auto flex justify-start">
-                        <button id="to-visualization-btn" class="px-6 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-all duration-200 hover:shadow-lg flex items-center gap-2">
-                            <i class="fas fa-arrow-left"></i>
-                            <span>Visualization Bench</span>
-                        </button>
+                    <div class="max-w-7xl mx-auto flex items-center justify-between">
+                        <!-- Back Button (Left) -->
+                        <div class="flex-1 flex justify-start">
+                            <button id="to-visualization-btn" class="px-6 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-all duration-200 hover:shadow-lg flex items-center gap-2">
+                                <i class="fas fa-arrow-left"></i>
+                                <span>Visualization Bench</span>
+                            </button>
+                        </div>
+                        
+                        <!-- Workspace Description (Centered) -->
+                        <div class="flex items-center gap-3 flex-1 justify-center">
+                            <span class="text-xs font-semibold text-slate-700 uppercase tracking-wide whitespace-nowrap">
+                                <i class="fas fa-info-circle mr-1"></i>Workspace Description:
+                            </span>
+                            <p id="workspace-description-display-analysis" class="text-sm text-gray-700">
+                                No description
+                            </p>
+                        </div>
+                        
+                        <!-- Empty space for balance (Right) -->
+                        <div class="flex-1"></div>
                     </div>
                 </div>
             </div>
@@ -850,6 +871,18 @@
                     </button>
                 </div>
             </div>
+            
+            <!-- SQL Query Section -->
+            <div id="csv-sql-section" class="hidden px-6 pt-4">
+                <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                    <div class="flex items-center gap-2 mb-2">
+                        <i class="fas fa-code text-blue-600"></i>
+                        <h3 class="text-sm font-semibold text-gray-700">SQL Query</h3>
+                    </div>
+                    <pre id="csv-sql-query" class="text-xs text-gray-800 bg-white p-3 rounded border border-gray-200 overflow-x-auto"></pre>
+                </div>
+            </div>
+            
             <div class="flex-1 overflow-auto p-6">
                 <div id="csv-table-container" class="overflow-x-auto">
                     <!-- CSV table will be inserted here -->
