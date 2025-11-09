@@ -70,6 +70,12 @@ def health_check():
     """Health check endpoint"""
     return jsonify({'status': 'ok', 'timestamp': datetime.now().isoformat()})
 
+@app.route('/api/debug', methods=['GET'])
+def check_debug():
+    """Check if DEBUG mode is enabled"""
+    debug_mode = os.getenv('DEBUG', 'false').lower() == 'true'
+    return jsonify({'debug': debug_mode})
+
 @app.route('/api/chat', methods=['POST'])
 def process_chat():
     """Process chat messages from the AI Visualization Assistant"""

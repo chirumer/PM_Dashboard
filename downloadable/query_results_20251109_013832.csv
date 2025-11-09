@@ -1,3 +1,0 @@
-attempt_id,user_id,attempt_time,ip_address,device_info,used_biometric,success,failure_reason
-5,5,2025-11-08 19:36:36,198.51.100.22,Chrome on Android,0,1,
-25,10,2025-11-08 17:36:37,203.0.113.120,Mobile App biometric v1.0,1,1,

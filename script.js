@@ -1,7 +1,7 @@
 // State Management
 let scenarios = [];
 let currentScenarioIndex = -1;
-let currentPage = 'visualization'; // 'visualization' or 'analysis'
+let currentPage = 'visualization'; // 'visualization', 'analysis', or 'workbench'
 let collectionActions = []; // Data collection actions per scenario
 let dataSources = []; // Data sources per scenario
 let uploadedFiles = [];
@@ -18,7 +18,7 @@ let landingPage, createWorkItemBox, dialogOverlay, dialogContent;
 let workItemDescriptionInput, cancelBtn, createBtn, dialogCloseX;
 let dashboard, tabsContainer, addTabBtn, fileBtn, fileMenu;
 let saveScenarioBtn, loadScenarioBtn, workItemDisplay;
-let visualizationBench, analysisBench, toAnalysisBtn, toVisualizationBtn, currentTimeEl;
+let visualizationBench, analysisBench, workBench, toAnalysisBtn, toVisualizationBtn, toWorkBenchBtn, toAnalysisFromWorkBenchBtn, currentTimeEl;
 
 // Wait for DOM to be fully loaded
 document.addEventListener('DOMContentLoaded', function() {
@@ -41,8 +41,11 @@ document.addEventListener('DOMContentLoaded', function() {
     workItemDisplay = document.getElementById('work-item-display');
     visualizationBench = document.getElementById('visualization-bench');
     analysisBench = document.getElementById('analysis-bench');
+    workBench = document.getElementById('work-bench');
     toAnalysisBtn = document.getElementById('to-analysis-btn');
     toVisualizationBtn = document.getElementById('to-visualization-btn');
+    toWorkBenchBtn = document.getElementById('to-workbench-btn');
+    toAnalysisFromWorkBenchBtn = document.getElementById('to-analysis-from-workbench-btn');
     currentTimeEl = document.getElementById('current-time');
 
     // Initialize
@@ -86,6 +89,8 @@ function setupEventListeners() {
     // Page navigation
     toAnalysisBtn.addEventListener('click', () => navigateToPage('analysis'));
     toVisualizationBtn.addEventListener('click', () => navigateToPage('visualization'));
+    toWorkBenchBtn.addEventListener('click', () => navigateToPage('workbench'));
+    toAnalysisFromWorkBenchBtn.addEventListener('click', () => navigateToPage('analysis'));
     
     // Workspace description edit
     const editWorkspaceDescBtn = document.getElementById('edit-workspace-desc-btn');
@@ -276,6 +281,7 @@ function deleteTab(index) {
 function updateWorkItemDisplay() {
     const displayEl = document.getElementById('workspace-description-display');
     const displayElAnalysis = document.getElementById('workspace-description-display-analysis');
+    const displayElWorkBench = document.getElementById('workspace-description-display-workbench');
     
     if (currentScenarioIndex >= 0 && scenarios[currentScenarioIndex]) {
         const description = scenarios[currentScenarioIndex].description;
@@ -285,12 +291,18 @@ function updateWorkItemDisplay() {
         if (displayElAnalysis) {
             displayElAnalysis.textContent = description || 'No description';
         }
+        if (displayElWorkBench) {
+            displayElWorkBench.textContent = description || 'No description';
+        }
     } else {
         if (displayEl) {
             displayEl.textContent = 'No description';
         }
         if (displayElAnalysis) {
             displayElAnalysis.textContent = 'No description';
+        }
+        if (displayElWorkBench) {
+            displayElWorkBench.textContent = 'No description';
         }
     }
 }
@@ -403,11 +415,19 @@ function navigateToPage(targetPage) {
     if (targetPage === currentPage) return;
     
     if (targetPage === 'analysis') {
-        // Moving from visualization to analysis
-        visualizationBench.classList.remove('active');
-        visualizationBench.classList.add('slide-left');
-        analysisBench.classList.add('active');
-        analysisBench.classList.remove('translate-x-full');
+        if (currentPage === 'visualization') {
+            // Moving from visualization to analysis
+            visualizationBench.classList.remove('active');
+            visualizationBench.classList.add('slide-left');
+            analysisBench.classList.add('active');
+            analysisBench.classList.remove('translate-x-full');
+        } else if (currentPage === 'workbench') {
+            // Moving from workbench to analysis
+            workBench.classList.remove('active');
+            workBench.classList.add('translate-x-full');
+            analysisBench.classList.remove('slide-left');
+            analysisBench.classList.add('active');
+        }
         
         // Print all metadata to console
         console.log('=== Analysis Bench - All Visualization Metadata ===');
@@ -422,8 +442,13 @@ function navigateToPage(targetPage) {
         // Render visualizations in analysis bench
         renderAnalysisVisualizationsTable();
         
-        // Render tasks and analysis chat
-        renderTasksTable();
+        // Check for debug mode and populate tasks if enabled (async)
+        checkDebugModeAndPopulateTasks().then(() => {
+            // Render tasks after debug population completes
+            renderTasksTable();
+        });
+        
+        // Render analysis chat
         renderAnalysisChatMessages();
         
         // Auto-generate task suggestions if there are visualizations and no existing analysis chat
@@ -439,12 +464,21 @@ function navigateToPage(targetPage) {
                 }, 500);
             }
         }
-    } else {
+    } else if (targetPage === 'visualization') {
         // Moving from analysis to visualization
         analysisBench.classList.remove('active');
         analysisBench.classList.add('translate-x-full');
         visualizationBench.classList.remove('slide-left');
         visualizationBench.classList.add('active');
+    } else if (targetPage === 'workbench') {
+        // Moving from analysis to workbench
+        analysisBench.classList.remove('active');
+        analysisBench.classList.add('slide-left');
+        workBench.classList.add('active');
+        workBench.classList.remove('translate-x-full');
+        
+        // Render tasks in workbench
+        renderWorkBenchTasksTable();
     }
     
     currentPage = targetPage;
@@ -1161,7 +1195,7 @@ function renderCollectionTable() {
                         <span class="text-gray-700">${action.title}</span>
                     </td>
                     <td class="px-4 py-3 text-sm">
-                        <button onclick="deleteCollectionAction(${action.id})" class="text-red-600 hover:text-red-800">
+                        <button onclick="deleteCollectionAction(${action.id})" class="text-blue-600 hover:text-blue-800">
                             <i class="fas fa-trash"></i>
                         </button>
                     </td>
@@ -1174,7 +1208,7 @@ function renderCollectionTable() {
                     <td class="px-4 py-3 text-sm text-gray-600">${dateTime}</td>
                     <td class="px-4 py-3 text-sm text-gray-600" title="${recipients}">${recipients.length > 40 ? recipients.substring(0, 40) + '...' : recipients}</td>
                     <td class="px-4 py-3 text-sm">
-                        <button onclick="deleteCollectionAction(${action.id})" class="text-red-600 hover:text-red-800">
+                        <button onclick="deleteCollectionAction(${action.id})" class="text-blue-600 hover:text-blue-800">
                             <i class="fas fa-trash"></i>
                         </button>
                     </td>
@@ -1219,7 +1253,7 @@ function renderSourcesTable() {
                 <td class="px-4 py-4 text-sm text-gray-900">${source.description}</td>
                 <td class="px-4 py-4 text-sm text-gray-600">${sourceDisplay}</td>
                 <td class="px-4 py-4 text-sm">
-                    <button onclick="event.stopPropagation(); deleteDataSource(${source.id})" class="text-red-600 hover:text-red-800">
+                    <button onclick="event.stopPropagation(); deleteDataSource(${source.id})" class="text-blue-600 hover:text-blue-800">
                         <i class="fas fa-trash"></i>
                     </button>
                 </td>
@@ -1609,7 +1643,7 @@ function renderVisualizationsTable() {
                         <button onclick="editVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Edit">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button onclick="deleteVisualization(${viz.id})" class="text-red-600 hover:text-red-800 transition-colors" title="Delete">
+                        <button onclick="deleteVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Delete">
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -1699,7 +1733,7 @@ function renderAnalysisVisualizationsTable() {
                         <button onclick="editVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Edit">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button onclick="deleteVisualization(${viz.id})" class="text-red-600 hover:text-red-800 transition-colors" title="Delete">
+                        <button onclick="deleteVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Delete">
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -2056,11 +2090,11 @@ function renderTasksTable() {
                 </div>
             </td>
             <td class="px-4 py-3">
-                <div class="flex gap-2">
+                <div class="flex gap-5">
                     <button onclick="editTask(${task.id}, false)" class="text-blue-600 hover:text-blue-800" title="Edit">
                         <i class="fas fa-edit"></i>
                     </button>
-                    <button onclick="deleteTask(${task.id})" class="text-red-600 hover:text-red-800" title="Delete">
+                    <button onclick="deleteTask(${task.id})" class="text-blue-600 hover:text-blue-800" title="Delete">
                         <i class="fas fa-trash"></i>
                     </button>
                 </div>
@@ -2083,9 +2117,14 @@ function renderTasksTable() {
                         </div>
                     </td>
                     <td class="px-4 py-2">
-                        <button onclick="editSubtask(${task.id}, ${index})" class="text-blue-600 hover:text-blue-800 text-sm" title="Edit subtask">
-                            <i class="fas fa-edit"></i>
-                        </button>
+                        <div class="flex gap-3">
+                            <button onclick="editSubtask(${task.id}, ${index})" class="text-blue-600 hover:text-blue-800 text-sm" title="Edit subtask">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button onclick="deleteSubtask(${task.id}, ${index})" class="text-blue-600 hover:text-blue-800 text-sm" title="Delete subtask">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
                     </td>
                 `;
                 
@@ -2095,6 +2134,106 @@ function renderTasksTable() {
     });
 }
 
+// Render tasks table for Work Bench (read-only, no action buttons)
+function renderWorkBenchTasksTable() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    const tbody = document.getElementById('workbench-tasks-table-body');
+    const emptyState = document.getElementById('workbench-tasks-empty');
+    
+    if (!tbody || !scenarioId) return;
+    
+    const taskList = tasks[scenarioId] || [];
+    
+    tbody.innerHTML = '';
+    
+    if (taskList.length === 0) {
+        emptyState.classList.remove('hidden');
+        return;
+    }
+    
+    emptyState.classList.add('hidden');
+    
+    taskList.forEach(task => {
+        // High-level task row
+        const row = document.createElement('tr');
+        row.className = 'bg-white hover:bg-gray-50';
+        
+        const hasSubtasks = task.subtasks && task.subtasks.length > 0;
+        const isExpanded = expandedTasks.has(task.id);
+        
+        row.innerHTML = `
+            <td class="px-4 py-3">
+                <div class="flex items-center gap-2">
+                    ${hasSubtasks ? `
+                        <button onclick="toggleTaskExpand(${task.id})" class="text-gray-500 hover:text-gray-700">
+                            <i class="fas fa-chevron-${isExpanded ? 'down' : 'right'}"></i>
+                        </button>
+                    ` : '<span class="w-4"></span>'}
+                    <div class="flex-1">
+                        <div class="text-sm font-medium text-gray-900">${task.title}</div>
+                        ${hasSubtasks ? `<div class="text-xs text-gray-500 mt-0.5">${task.subtasks.length} subtask${task.subtasks.length > 1 ? 's' : ''}</div>` : ''}
+                    </div>
+                </div>
+            </td>
+        `;
+        
+        tbody.appendChild(row);
+        
+        // Subtasks rows (if expanded)
+        if (hasSubtasks && isExpanded) {
+            task.subtasks.forEach((subtask, index) => {
+                const subtaskRow = document.createElement('tr');
+                subtaskRow.className = 'bg-gray-50 hover:bg-blue-50 cursor-pointer transition-colors';
+                subtaskRow.onclick = () => generateEventSpec(task.title, subtask);
+                
+                subtaskRow.innerHTML = `
+                    <td class="px-4 py-2 pl-12">
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-arrow-turn-up fa-rotate-90 text-gray-400 text-xs"></i>
+                            <div class="text-sm text-gray-700">${subtask}</div>
+                        </div>
+                    </td>
+                `;
+                
+                tbody.appendChild(subtaskRow);
+            });
+        }
+    });
+}
+
+// Generate EventSpec for a subtask
+window.generateEventSpec = function(taskTitle, subtaskDescription) {
+    const eventSpecContent = document.getElementById('eventspec-content');
+    
+    // Show generating message
+    eventSpecContent.innerHTML = `
+        <div class="text-center py-12">
+            <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mb-4"></div>
+            <p class="text-lg font-medium text-gray-700">Generating EventSpec...</p>
+            <p class="text-sm text-gray-500 mt-2">Task: ${taskTitle}</p>
+            <p class="text-sm text-gray-500">Subtask: ${subtaskDescription}</p>
+        </div>
+    `;
+    
+    // TODO: Make API call to generate EventSpec
+    // For now, simulate async operation
+    setTimeout(() => {
+        eventSpecContent.innerHTML = `
+            <div class="space-y-4">
+                <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                    <h3 class="font-semibold text-blue-900 mb-2">Task Context</h3>
+                    <p class="text-sm text-blue-700"><strong>Task:</strong> ${taskTitle}</p>
+                    <p class="text-sm text-blue-700"><strong>Subtask:</strong> ${subtaskDescription}</p>
+                </div>
+                <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                    <h3 class="font-semibold text-gray-900 mb-2">EventSpec</h3>
+                    <pre class="text-sm text-gray-700 whitespace-pre-wrap font-mono">EventSpec generation in progress...</pre>
+                </div>
+            </div>
+        `;
+    }, 1500);
+};
+
 // Toggle task expand/collapse
 window.toggleTaskExpand = function(taskId) {
     if (expandedTasks.has(taskId)) {
@@ -2103,6 +2242,7 @@ window.toggleTaskExpand = function(taskId) {
         expandedTasks.add(taskId);
     }
     renderTasksTable();
+    renderWorkBenchTasksTable(); // Update Work Bench view too
 };
 
 // Edit task (high-level or subtask)
@@ -2174,6 +2314,21 @@ window.deleteTask = function(taskId) {
         expandedTasks.delete(taskId);
         renderTasksTable();
         showNotification('Task deleted successfully', 'success');
+    }
+};
+
+// Delete subtask
+window.deleteSubtask = function(taskId, subtaskIndex) {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    if (!scenarioId) return;
+    
+    const task = tasks[scenarioId].find(t => t.id === taskId);
+    if (!task) return;
+    
+    if (confirm('Are you sure you want to delete this subtask?')) {
+        task.subtasks.splice(subtaskIndex, 1);
+        renderTasksTable();
+        showNotification('Subtask deleted successfully', 'success');
     }
 };
 
@@ -2574,6 +2729,82 @@ function approveTasks() {
     renderTasksTable();
     closeModal('approve-tasks-modal');
     showNotification('Tasks added successfully!', 'success');
+}
+
+// Debug mode: Check and populate tasks
+async function checkDebugModeAndPopulateTasks() {
+    const scenarioId = scenarios[currentScenarioIndex]?.id;
+    console.log('checkDebugModeAndPopulateTasks - scenarioId:', scenarioId);
+    
+    if (!scenarioId) {
+        console.log('No scenario ID, returning');
+        return;
+    }
+    
+    // Only populate if tasks don't exist for this scenario
+    if (tasks[scenarioId] && tasks[scenarioId].length > 0) {
+        console.log('Tasks already exist for this scenario, skipping debug population');
+        return;
+    }
+    
+    try {
+        console.log('Fetching debug mode status...');
+        const response = await fetch('http://localhost:6001/api/debug');
+        const data = await response.json();
+        console.log('Debug mode response:', data);
+        
+        if (data.debug) {
+            console.log('DEBUG mode enabled - Populating sample tasks');
+            
+            if (!tasks[scenarioId]) {
+                tasks[scenarioId] = [];
+            }
+            
+            // Sample debug tasks
+            const debugTasks = [
+                {
+                    id: Date.now() + 1,
+                    title: 'Investigate biometric authentication failures',
+                    subtasks: [
+                        'Review server logs for failed login attempts',
+                        'Analyze error patterns and common failure points',
+                        'Test biometric sensors on different devices'
+                    ],
+                    source: 'Debug: Sample task for testing',
+                    createdAt: new Date().toISOString()
+                },
+                {
+                    id: Date.now() + 2,
+                    title: 'Improve user onboarding for biometric setup',
+                    subtasks: [
+                        'Create step-by-step tutorial for biometric enrollment',
+                        'Add troubleshooting tips for common setup issues',
+                        'Implement fallback authentication methods'
+                    ],
+                    source: 'Debug: Sample task for testing',
+                    createdAt: new Date().toISOString()
+                },
+                {
+                    id: Date.now() + 3,
+                    title: 'Optimize database query performance',
+                    subtasks: [
+                        'Identify slow-running queries in production',
+                        'Add appropriate indexes to frequently queried columns',
+                        'Implement query result caching for common requests'
+                    ],
+                    source: 'Debug: Sample task for testing',
+                    createdAt: new Date().toISOString()
+                }
+            ];
+            
+            tasks[scenarioId] = debugTasks;
+            console.log('Populated debug tasks:', tasks[scenarioId]);
+        } else {
+            console.log('DEBUG mode is disabled');
+        }
+    } catch (error) {
+        console.error('Error checking debug mode:', error);
+    }
 }
 
 // Reject tasks
