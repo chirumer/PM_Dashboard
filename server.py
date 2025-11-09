@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 import json
 import os
@@ -7,16 +7,45 @@ import requests
 from datetime import datetime
 from pathlib import Path
 import shutil
+import mysql.connector
+from mysql.connector import Error
+from dotenv import load_dotenv
+from openai import AzureOpenAI
+import matplotlib
+matplotlib.use('Agg')  # Use non-interactive backend
+import matplotlib.pyplot as plt
+
+# Load environment variables
+load_dotenv()
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for all routes
 
-# Data sources folder - will be cleared on startup
+# Data sources folder - for user uploads (will be cleared on startup)
 DATA_SOURCES_FOLDER = Path('data_sources')
+
+# Downloadable folder - for user downloads (CSV exports, will be cleared on startup)
+DOWNLOADABLE_FOLDER = Path('downloadable')
 
 # Store visualizations in memory (you can replace this with a database)
 visualizations = []
 data_sources = []
+selected_tables = []  # Store selected database tables
+
+# MySQL connection configuration
+MYSQL_CONFIG = {
+    'host': os.getenv('MYSQL_HOST', 'localhost'),
+    'user': os.getenv('MYSQL_USER', 'root'),
+    'password': os.getenv('MYSQL_PASSWORD', 'chiragchirag')
+}
+
+# Azure OpenAI configuration
+azure_client = AzureOpenAI(
+    api_key=os.getenv('AZURE_OPENAI_API_KEY'),
+    api_version=os.getenv('AZURE_OPENAI_API_VERSION'),
+    azure_endpoint=os.getenv('AZURE_OPENAI_ENDPOINT')
+)
+AZURE_DEPLOYMENT = os.getenv('AZURE_OPENAI_DEPLOYMENT')
 
 def init_data_sources_folder():
     """Initialize/clear the data sources folder"""
@@ -25,8 +54,16 @@ def init_data_sources_folder():
     DATA_SOURCES_FOLDER.mkdir(exist_ok=True)
     print(f"Data sources folder initialized at: {DATA_SOURCES_FOLDER.absolute()}")
 
-# Initialize folder on startup
+def init_downloadable_folder():
+    """Initialize/clear the downloadable folder"""
+    if DOWNLOADABLE_FOLDER.exists():
+        shutil.rmtree(DOWNLOADABLE_FOLDER)
+    DOWNLOADABLE_FOLDER.mkdir(exist_ok=True)
+    print(f"Downloadable folder initialized at: {DOWNLOADABLE_FOLDER.absolute()}")
+
+# Initialize folders on startup
 init_data_sources_folder()
+init_downloadable_folder()
 
 @app.route('/api/health', methods=['GET'])
 def health_check():
@@ -46,24 +83,60 @@ def process_chat():
         # Read all data sources into context
         data_sources_content = read_all_data_sources()
         
+        # Get database schema context
+        db_schema_content = get_database_schema_context()
+        
+        # Check if user is requesting CSV export
+        is_csv_request = 'csv' in user_message.lower()
+        
+        # Check if user is requesting a chart/graph/visualization
+        is_chart_request = any(word in user_message.lower() for word in ['pie', 'graph', 'visualization', 'chart'])
+        
         # Process the message and determine visualization type
         visualization_type = determine_visualization_type(user_message)
         
-        # Generate AI response with data sources context
-        response = generate_ai_response(user_message, visualization_type, data_sources_content)
-        
-        # Create visualization if requested
-        visualization = None
-        if visualization_type:
-            visualization = create_visualization(user_message, visualization_type)
-            visualizations.append(visualization)
-        
-        return jsonify({
-            'response': response,
-            'visualization': visualization,
-            'data_sources_available': len(list(DATA_SOURCES_FOLDER.glob('*.csv'))) > 0,
-            'timestamp': datetime.now().isoformat()
-        })
+        # Generate AI response with data sources and database context
+        if is_csv_request and db_schema_content:
+            # Handle CSV export request with SQL query
+            response, csv_file, visualization = generate_csv_export_response(user_message, db_schema_content)
+            
+            return jsonify({
+                'response': response,
+                'visualization': visualization,
+                'csv_file': csv_file,
+                'data_sources_available': len(list(DATA_SOURCES_FOLDER.glob('*.csv'))) > 0,
+                'database_tables_selected': len(selected_tables) > 0,
+                'timestamp': datetime.now().isoformat()
+            })
+        elif is_chart_request and db_schema_content:
+            # Handle chart/graph generation request
+            response, chart_file, visualization = generate_chart_response(user_message, db_schema_content)
+            
+            return jsonify({
+                'response': response,
+                'visualization': visualization,
+                'chart_file': chart_file,
+                'data_sources_available': len(list(DATA_SOURCES_FOLDER.glob('*.csv'))) > 0,
+                'database_tables_selected': len(selected_tables) > 0,
+                'timestamp': datetime.now().isoformat()
+            })
+        else:
+            # Normal chat response
+            response = generate_ai_response(user_message, visualization_type, data_sources_content, db_schema_content)
+            
+            # Create visualization if requested
+            visualization = None
+            if visualization_type:
+                visualization = create_visualization(user_message, visualization_type)
+                visualizations.append(visualization)
+            
+            return jsonify({
+                'response': response,
+                'visualization': visualization,
+                'data_sources_available': len(list(DATA_SOURCES_FOLDER.glob('*.csv'))) > 0,
+                'database_tables_selected': len(selected_tables) > 0,
+                'timestamp': datetime.now().isoformat()
+            })
     
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -87,6 +160,56 @@ def delete_visualization(viz_id):
     global visualizations
     visualizations = [v for v in visualizations if v['id'] != viz_id]
     return jsonify({'success': True})
+
+@app.route('/api/download/<filename>', methods=['GET'])
+def download_file(filename):
+    """Download a file from the downloadable folder"""
+    try:
+        filepath = DOWNLOADABLE_FOLDER / filename
+        if filepath.exists():
+            # Determine MIME type based on file extension
+            if filename.endswith('.csv'):
+                mimetype = 'text/csv'
+            elif filename.endswith('.png'):
+                mimetype = 'image/png'
+            elif filename.endswith('.jpg') or filename.endswith('.jpeg'):
+                mimetype = 'image/jpeg'
+            else:
+                mimetype = 'application/octet-stream'
+            
+            return send_file(
+                filepath, 
+                as_attachment=True, 
+                download_name=filename,
+                mimetype=mimetype
+            )
+        return jsonify({'error': 'File not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/view/<filename>', methods=['GET'])
+def view_file(filename):
+    """View a file from the downloadable folder (inline, not as download)"""
+    try:
+        filepath = DOWNLOADABLE_FOLDER / filename
+        if filepath.exists():
+            # Determine MIME type based on file extension
+            if filename.endswith('.csv'):
+                mimetype = 'text/csv'
+            elif filename.endswith('.png'):
+                mimetype = 'image/png'
+            elif filename.endswith('.jpg') or filename.endswith('.jpeg'):
+                mimetype = 'image/jpeg'
+            else:
+                mimetype = 'application/octet-stream'
+            
+            return send_file(
+                filepath, 
+                mimetype=mimetype
+            )
+        return jsonify({'error': 'File not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 @app.route('/api/data-sources', methods=['POST'])
 def add_data_source():
@@ -134,6 +257,99 @@ def get_data_sources():
     """Get all data sources"""
     return jsonify({'data_sources': data_sources})
 
+@app.route('/api/databases', methods=['GET'])
+def get_databases():
+    """Get list of all databases"""
+    try:
+        connection = mysql.connector.connect(**MYSQL_CONFIG)
+        cursor = connection.cursor()
+        cursor.execute("SHOW DATABASES")
+        databases = [db[0] for db in cursor.fetchall()]
+        
+        # Filter out system databases
+        databases = [db for db in databases if db not in ['information_schema', 'mysql', 'performance_schema', 'sys']]
+        
+        cursor.close()
+        connection.close()
+        
+        return jsonify({'databases': databases})
+    except Error as e:
+        return jsonify({'error': f'Database error: {str(e)}'}), 500
+
+@app.route('/api/databases/<database_name>/tables', methods=['GET'])
+def get_tables(database_name):
+    """Get list of tables in a specific database"""
+    try:
+        config = MYSQL_CONFIG.copy()
+        config['database'] = database_name
+        
+        connection = mysql.connector.connect(**config)
+        cursor = connection.cursor()
+        cursor.execute("SHOW TABLES")
+        tables = [table[0] for table in cursor.fetchall()]
+        
+        cursor.close()
+        connection.close()
+        
+        return jsonify({'tables': tables})
+    except Error as e:
+        return jsonify({'error': f'Database error: {str(e)}'}), 500
+
+@app.route('/api/tables/select', methods=['POST'])
+def select_tables():
+    """Select tables to include in chat context"""
+    try:
+        data = request.json
+        database = data.get('database')
+        tables = data.get('tables', [])
+        
+        if not database or not tables:
+            return jsonify({'error': 'Database and tables are required'}), 400
+        
+        # Get schema for each selected table
+        global selected_tables
+        selected_tables = []
+        
+        config = MYSQL_CONFIG.copy()
+        config['database'] = database
+        
+        connection = mysql.connector.connect(**config)
+        cursor = connection.cursor()
+        
+        for table in tables:
+            # Get table schema
+            cursor.execute(f"DESCRIBE {table}")
+            schema = cursor.fetchall()
+            
+            schema_info = {
+                'database': database,
+                'table': table,
+                'columns': [
+                    {
+                        'name': col[0],
+                        'type': col[1],
+                        'null': col[2],
+                        'key': col[3],
+                        'default': col[4],
+                        'extra': col[5]
+                    } for col in schema
+                ]
+            }
+            selected_tables.append(schema_info)
+        
+        cursor.close()
+        connection.close()
+        
+        return jsonify({
+            'success': True,
+            'selected_tables': selected_tables
+        })
+        
+    except Error as e:
+        return jsonify({'error': f'Database error: {str(e)}'}), 500
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
 def determine_visualization_type(message):
     """Determine what type of visualization the user wants"""
     message_lower = message.lower()
@@ -165,6 +381,32 @@ def read_all_data_sources():
             print(f"Error reading {csv_file}: {e}")
     
     return "\n".join(all_content)
+
+def get_database_schema_context():
+    """Get schema information for selected database tables"""
+    if not selected_tables:
+        return ""
+    
+    schema_descriptions = []
+    
+    for table_info in selected_tables:
+        table_name = table_info['table']
+        database_name = table_info['database']
+        columns = table_info['columns']
+        
+        column_details = []
+        for col in columns:
+            col_desc = f"  - {col['name']} ({col['type']})"
+            if col['key'] == 'PRI':
+                col_desc += " [PRIMARY KEY]"
+            if col['null'] == 'NO':
+                col_desc += " [NOT NULL]"
+            column_details.append(col_desc)
+        
+        schema_desc = f"=== Database Table: {database_name}.{table_name} ===\nColumns:\n" + "\n".join(column_details)
+        schema_descriptions.append(schema_desc)
+    
+    return "\n\n".join(schema_descriptions)
 
 def download_google_sheet_as_csv(google_link):
     """Download a Google Sheet as CSV and save to data sources folder"""
@@ -203,12 +445,395 @@ def download_google_sheet_as_csv(google_link):
         print(f"Error downloading Google Sheet: {e}")
         return False, None
 
-def generate_ai_response(message, viz_type, data_sources_content=""):
-    """Generate an AI response based on the message and visualization type"""
-    # Add context about available data sources
+def generate_csv_export_response(message, db_schema_content):
+    """Generate SQL query using LLM, execute it, and export results as CSV"""
+    try:
+        # Build the system message for SQL generation
+        system_message = """You are a SQL expert. Generate a MySQL query based on the user's request.
+Rules:
+1. Return ONLY the SQL query, no explanations or markdown
+2. Use proper MySQL syntax
+3. Ensure the query is safe and won't modify data (SELECT only)
+4. Use the provided database schema to construct accurate queries
+5. If the request is ambiguous, make reasonable assumptions based on the schema"""
+
+        # Build the user message with schema context
+        user_message = f"""Database Schema:
+{db_schema_content}
+
+User Request: {message}
+
+Generate a MySQL SELECT query to fulfill this request."""
+
+        # Call Azure OpenAI to generate SQL
+        response = azure_client.chat.completions.create(
+            model=AZURE_DEPLOYMENT,
+            messages=[
+                {"role": "system", "content": system_message},
+                {"role": "user", "content": user_message}
+            ],
+            temperature=0.3,
+            max_tokens=500
+        )
+        
+        sql_query = response.choices[0].message.content.strip()
+        
+        # Clean up the SQL query (remove markdown code blocks if present)
+        if sql_query.startswith('```'):
+            lines = sql_query.split('\n')
+            sql_query = '\n'.join(lines[1:-1]) if len(lines) > 2 else sql_query
+        sql_query = sql_query.replace('```sql', '').replace('```', '').strip()
+        
+        print(f"Generated SQL: {sql_query}")
+        
+        # Execute the SQL query
+        if not selected_tables:
+            return "Please select database tables first before requesting CSV exports.", None, None
+        
+        # Get database name from first selected table
+        database_name = selected_tables[0]['database']
+        
+        config = MYSQL_CONFIG.copy()
+        config['database'] = database_name
+        
+        connection = mysql.connector.connect(**config)
+        cursor = connection.cursor()
+        
+        # Execute the query
+        cursor.execute(sql_query)
+        
+        # Fetch results
+        results = cursor.fetchall()
+        column_names = [desc[0] for desc in cursor.description]
+        
+        # Generate CSV filename
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        filename = f"query_results_{timestamp}.csv"
+        filepath = DOWNLOADABLE_FOLDER / filename
+        
+        # Write results to CSV
+        with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
+            writer = csv.writer(csvfile)
+            writer.writerow(column_names)
+            writer.writerows(results)
+        
+        cursor.close()
+        connection.close()
+        
+        # Generate brief description based on user's request
+        description_system = "You are a helpful assistant. Generate a very brief description (5-8 words max) based on what the user asked for."
+        description_prompt = f"""User Request: {message}
+
+Generate a very brief description of what the user asked for (5-8 words maximum)."""
+
+        description_response = azure_client.chat.completions.create(
+            model=AZURE_DEPLOYMENT,
+            messages=[
+                {"role": "system", "content": description_system},
+                {"role": "user", "content": description_prompt}
+            ],
+            temperature=0.7,
+            max_tokens=50
+        )
+        
+        csv_description = description_response.choices[0].message.content.strip()
+        
+        # Create visualization object for the CSV file
+        visualization = {
+            'id': len(visualizations) + 1,
+            'description': csv_description,
+            'type': 'file',
+            'timestamp': datetime.now().isoformat(),
+            'data': {
+                'filename': filename,
+                'download_url': f'/api/download/{filename}',
+                'rows': len(results),
+                'columns': len(column_names),
+                'sql_query': sql_query
+            }
+        }
+        
+        visualizations.append(visualization)
+        
+        # Generate response message
+        response_message = f"""I've executed the following SQL query:
+
+```sql
+{sql_query}
+```
+
+Results: {len(results)} rows exported to CSV file.
+
+The file has been added to your visualizations table and is ready for download."""
+        
+        print(f"CSV exported to: {filepath}")
+        return response_message, filename, visualization
+        
+    except Error as e:
+        error_msg = f"Database error while executing query: {str(e)}\n\nGenerated SQL was:\n```sql\n{sql_query}\n```"
+        print(error_msg)
+        return error_msg, None, None
+    except Exception as e:
+        error_msg = f"Error generating or executing SQL query: {str(e)}"
+        print(error_msg)
+        return error_msg, None, None
+
+def generate_chart_response(message, db_schema_content):
+    """Generate chart/graph using LLM to create SQL query and visualize results"""
+    try:
+        # Build the system message for SQL generation
+        system_message = """You are a SQL expert. Generate a MySQL query based on the user's request.
+Rules:
+1. Return ONLY the SQL query, no explanations or markdown
+2. Use proper MySQL syntax
+3. Ensure the query is safe and won't modify data (SELECT only)
+4. Use the provided database schema to construct accurate queries
+5. For pie charts, the query should return exactly 2 columns: label and value
+6. Limit results to reasonable numbers (e.g., TOP 10) for visualization clarity"""
+
+        # Build the user message with schema context
+        user_message = f"""Database Schema:
+{db_schema_content}
+
+User Request: {message}
+
+Generate a MySQL SELECT query to fulfill this request. The result should be suitable for creating a pie chart or graph."""
+
+        # Call Azure OpenAI to generate SQL
+        response = azure_client.chat.completions.create(
+            model=AZURE_DEPLOYMENT,
+            messages=[
+                {"role": "system", "content": system_message},
+                {"role": "user", "content": user_message}
+            ],
+            temperature=0.3,
+            max_tokens=500
+        )
+        
+        sql_query = response.choices[0].message.content.strip()
+        
+        # Clean up the SQL query (remove markdown code blocks if present)
+        if sql_query.startswith('```'):
+            lines = sql_query.split('\n')
+            sql_query = '\n'.join(lines[1:-1]) if len(lines) > 2 else sql_query
+        sql_query = sql_query.replace('```sql', '').replace('```', '').strip()
+        
+        print(f"Generated SQL for chart: {sql_query}")
+        
+        # Execute the SQL query
+        if not selected_tables:
+            return "Please select database tables first before requesting visualizations.", None, None
+        
+        # Get database name from first selected table
+        database_name = selected_tables[0]['database']
+        
+        config = MYSQL_CONFIG.copy()
+        config['database'] = database_name
+        
+        connection = mysql.connector.connect(**config)
+        cursor = connection.cursor()
+        
+        # Execute the query
+        cursor.execute(sql_query)
+        
+        # Fetch results
+        results = cursor.fetchall()
+        column_names = [desc[0] for desc in cursor.description]
+        
+        cursor.close()
+        connection.close()
+        
+        if len(results) == 0:
+            return "No data found to visualize.", None, None
+        
+        # Convert results to JSON format for LLM
+        results_json = {
+            'columns': column_names,
+            'data': [list(row) for row in results]
+        }
+        
+        # Ask LLM to format data for pie chart
+        chart_system = """You are a data visualization expert. Convert the SQL query results into a JSON format suitable for creating a pie chart.
+Return ONLY valid JSON with this structure:
+{
+    "labels": ["Label1", "Label2", ...],
+    "values": [value1, value2, ...],
+    "title": "Chart Title"
+}"""
+
+        chart_prompt = f"""SQL Query Results:
+Columns: {column_names}
+Data: {results[:20]}  
+
+User Request: {message}
+
+Convert this data into JSON format for a pie chart. Use the first column as labels and second column as values."""
+
+        chart_response = azure_client.chat.completions.create(
+            model=AZURE_DEPLOYMENT,
+            messages=[
+                {"role": "system", "content": chart_system},
+                {"role": "user", "content": chart_prompt}
+            ],
+            temperature=0.3,
+            max_tokens=800
+        )
+        
+        chart_json_str = chart_response.choices[0].message.content.strip()
+        
+        # Clean up JSON (remove markdown code blocks if present)
+        if chart_json_str.startswith('```'):
+            lines = chart_json_str.split('\n')
+            chart_json_str = '\n'.join(lines[1:-1]) if len(lines) > 2 else chart_json_str
+        chart_json_str = chart_json_str.replace('```json', '').replace('```', '').strip()
+        
+        # Parse JSON
+        chart_data = json.loads(chart_json_str)
+        
+        # Create pie chart
+        filename = create_pie_chart(chart_data)
+        
+        # Generate brief description
+        description_system = "You are a helpful assistant. Generate a very brief description (5-8 words max) based on what the user asked for."
+        description_prompt = f"User Request: {message}\n\nGenerate a very brief description (5-8 words maximum)."
+
+        description_response = azure_client.chat.completions.create(
+            model=AZURE_DEPLOYMENT,
+            messages=[
+                {"role": "system", "content": description_system},
+                {"role": "user", "content": description_prompt}
+            ],
+            temperature=0.7,
+            max_tokens=50
+        )
+        
+        chart_description = description_response.choices[0].message.content.strip()
+        
+        # Create visualization object
+        visualization = {
+            'id': len(visualizations) + 1,
+            'description': chart_description,
+            'type': 'file',
+            'timestamp': datetime.now().isoformat(),
+            'data': {
+                'filename': filename,
+                'download_url': f'/api/download/{filename}',
+                'chart_type': 'pie',
+                'sql_query': sql_query
+            }
+        }
+        
+        visualizations.append(visualization)
+        
+        # Generate response message
+        response_message = f"""I've created a pie chart based on your request.
+
+The visualization has been added to your visualizations table and is ready for viewing."""
+        
+        print(f"Chart created: {filename}")
+        return response_message, filename, visualization
+        
+    except Error as e:
+        error_msg = f"Database error while generating chart: {str(e)}"
+        print(error_msg)
+        return error_msg, None, None
+    except Exception as e:
+        error_msg = f"Error generating chart: {str(e)}"
+        print(error_msg)
+        return error_msg, None, None
+
+def create_pie_chart(chart_data):
+    """Create a pie chart from the provided data and save to downloadable folder"""
+    labels = chart_data.get('labels', [])
+    values = chart_data.get('values', [])
+    title = chart_data.get('title', 'Data Distribution')
+    
+    # Create figure and axis
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Create pie chart
+    ax.pie(values, labels=labels, autopct='%1.1f%%', startangle=90)
+    ax.axis('equal')  # Equal aspect ratio ensures that pie is drawn as a circle
+    ax.set_title(title, fontsize=16, fontweight='bold')
+    
+    # Generate filename
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename = f"pie_chart_{timestamp}.png"
+    filepath = DOWNLOADABLE_FOLDER / filename
+    
+    # Save figure
+    plt.savefig(filepath, dpi=300, bbox_inches='tight')
+    plt.close(fig)
+    
+    print(f"Pie chart saved to: {filepath}")
+    return filename
+
+def generate_ai_response(message, viz_type, data_sources_content="", db_schema_content=""):
+    """Generate an AI response based on the message and visualization type using Azure OpenAI"""
+    try:
+        # Build the context for the LLM
+        context_parts = []
+        
+        if db_schema_content:
+            context_parts.append(f"Available Database Tables:\n{db_schema_content}")
+        
+        if data_sources_content:
+            context_parts.append(f"Available Data Sources:\n{data_sources_content[:2000]}")
+        
+        context = "\n\n".join(context_parts) if context_parts else "No data sources currently available."
+        
+        # Build the system message
+        system_message = """You are an AI assistant helping users with data visualization and analysis in a PM Portal.
+Your role is to:
+1. Help users understand their data sources and database tables
+2. Be concise but informative
+"""
+
+        # Build the user message with context
+        user_message_with_context = f"""Context:
+{context}
+
+User Question: {message}"""
+        
+        # Call Azure OpenAI
+        response = azure_client.chat.completions.create(
+            model=AZURE_DEPLOYMENT,
+            messages=[
+                {"role": "system", "content": system_message},
+                {"role": "user", "content": user_message_with_context}
+            ],
+            temperature=0.7,
+            max_tokens=800
+        )
+        
+        ai_response = response.choices[0].message.content
+        
+        # Add visualization confirmation if a type was detected
+        if viz_type:
+            viz_type_name = {
+                'graph': 'graph',
+                'calculation': 'calculation',
+                'excel': 'Excel sheet'
+            }.get(viz_type, 'visualization')
+            
+            ai_response += f"\n\nI've created a {viz_type_name} visualization based on your request. It has been added to your visualizations table."
+        
+        return ai_response
+        
+    except Exception as e:
+        print(f"Error calling Azure OpenAI: {e}")
+        # Fallback to simple response if LLM fails
+        return generate_fallback_response(message, viz_type, data_sources_content, db_schema_content)
+
+def generate_fallback_response(message, viz_type, data_sources_content="", db_schema_content=""):
+    """Fallback response generator if LLM fails"""
     context_prefix = ""
+    
+    if db_schema_content:
+        context_prefix += f"I have access to the following database tables:\n\n{db_schema_content}\n\n"
+    
     if data_sources_content:
-        context_prefix = f"I have access to the following data sources:\n\n{data_sources_content[:500]}...\n\n"
+        context_prefix += f"I also have access to the following data sources:\n\n{data_sources_content[:500]}...\n\n"
     
     if viz_type == 'graph':
         return f"{context_prefix}I've created a graph visualization based on your request: '{message}'. The graph has been added to your visualizations table."
@@ -217,7 +842,7 @@ def generate_ai_response(message, viz_type, data_sources_content=""):
     elif viz_type == 'excel':
         return f"{context_prefix}I've created an Excel sheet based on your request: '{message}'. You can view it in your visualizations table."
     else:
-        if data_sources_content:
+        if db_schema_content or data_sources_content:
             return f"{context_prefix}I understand you want: '{message}'. I can help you analyze the data from your sources. Would you like a graph, calculation, or Excel sheet?"
         else:
             return f"I understand you want: '{message}'. Could you please specify if you'd like a graph, calculation, or Excel sheet?"

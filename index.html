@@ -128,12 +128,12 @@
                     <div id="file-menu" class="hidden absolute top-full left-0 mt-1 bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-[200px] z-50">
                         <button id="save-scenario-btn" class="w-full px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors flex items-center gap-3">
                             <i class="fas fa-save w-4"></i>
-                            <span>Save Scenario</span>
+                            <span>Save Workspace</span>
                             <span class="ml-auto text-xs text-gray-400">⌘S</span>
                         </button>
                         <button id="load-scenario-btn" class="w-full px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors flex items-center gap-3">
                             <i class="fas fa-folder-open w-4"></i>
-                            <span>Load Scenario</span>
+                            <span>Load Workspace</span>
                             <span class="ml-auto text-xs text-gray-400">⌘O</span>
                         </button>
                     </div>
@@ -494,24 +494,25 @@
                 <h2 class="text-xl font-bold text-gray-900 mb-4">Connect to Database</h2>
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Database Name</label>
-                        <input type="text" id="db-name" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent" placeholder="e.g., production_db">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Select Database</label>
+                        <select id="db-select" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent">
+                            <option value="">Loading databases...</option>
+                        </select>
                     </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Table Name</label>
-                        <input type="text" id="db-table" class="w-full px-4 py-2 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent" placeholder="e.g., users">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Data Description</label>
-                        <textarea id="db-description" rows="3" class="w-full px-4 py-3 border-2 border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none" placeholder="Describe what data is relevant and how it should be used..."></textarea>
+                    <div id="tables-container" class="hidden">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Select Tables</label>
+                        <div id="tables-checkboxes" class="max-h-48 overflow-y-auto border-2 border-gray-200 rounded-lg p-3 space-y-2">
+                            <!-- Table checkboxes will be added here -->
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">Select one or more tables to include in analysis</p>
                     </div>
                 </div>
                 <div class="flex gap-3 mt-6">
                     <button id="cancel-database" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
                         Cancel
                     </button>
-                    <button id="connect-database" class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors">
-                        Connect Database
+                    <button id="connect-database" class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed" disabled>
+                        Select Tables
                     </button>
                 </div>
             </div>
@@ -642,6 +643,60 @@
                     <button id="save-workspace-desc" class="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors">
                         Save Changes
                     </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- View Chart Modal -->
+    <div id="view-chart-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-auto">
+            <div class="p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-bold text-gray-900">Chart Visualization</h2>
+                    <button id="close-chart-modal" class="text-gray-400 hover:text-gray-600 transition-colors">
+                        <i class="fas fa-times text-xl"></i>
+                    </button>
+                </div>
+                <div class="mb-4">
+                    <img id="chart-image" src="" alt="Chart" class="w-full rounded-lg shadow-lg">
+                </div>
+                <div class="flex gap-3">
+                    <button id="close-chart-btn" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Close
+                    </button>
+                    <a id="download-chart-btn" href="" download class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors text-center">
+                        <i class="fas fa-download mr-2"></i>Download Chart
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- View CSV Modal -->
+    <div id="view-csv-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+            <div class="p-6 border-b border-gray-200">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xl font-bold text-gray-900">CSV Data Preview</h2>
+                    <button id="close-csv-modal" class="text-gray-400 hover:text-gray-600 transition-colors">
+                        <i class="fas fa-times text-xl"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="flex-1 overflow-auto p-6">
+                <div id="csv-table-container" class="overflow-x-auto">
+                    <!-- CSV table will be inserted here -->
+                </div>
+            </div>
+            <div class="p-6 border-t border-gray-200">
+                <div class="flex gap-3">
+                    <button id="close-csv-btn" class="flex-1 px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors">
+                        Close
+                    </button>
+                    <a id="download-csv-btn" href="" download class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium transition-colors text-center">
+                        <i class="fas fa-download mr-2"></i>Download CSV
+                    </a>
                 </div>
             </div>
         </div>

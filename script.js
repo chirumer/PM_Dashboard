@@ -609,7 +609,8 @@ function setupGoogleFormModal() {
             }
             
             const title = generateAITitle(context, 'form');
-            const formLink = `https://forms.google.com/${Math.random().toString(36).substr(2, 9)}`;
+            // Demo Google Form link for demonstration purposes
+            const formLink = 'https://docs.google.com/forms/d/14qWCCudT5Sfpb7Zt8G52aqsc5u3IpkiL4zHkACfkqhE/edit';
             
             const action = {
                 id: Date.now(),
@@ -673,44 +674,167 @@ function setupMeetingModal() {
 function setupDatabaseModal() {
     const cancelBtn = document.getElementById('cancel-database');
     const connectBtn = document.getElementById('connect-database');
+    const dbSelect = document.getElementById('db-select');
+    const tablesContainer = document.getElementById('tables-container');
+    const tablesCheckboxes = document.getElementById('tables-checkboxes');
+    
+    // Load databases when modal is shown
+    const databaseModal = document.getElementById('database-modal');
+    const observer = new MutationObserver(() => {
+        if (!databaseModal.classList.contains('hidden')) {
+            loadDatabases();
+        }
+    });
+    observer.observe(databaseModal, { attributes: true, attributeFilter: ['class'] });
+    
+    // When database is selected, load tables
+    if (dbSelect) {
+        dbSelect.addEventListener('change', async () => {
+            const selectedDb = dbSelect.value;
+            if (selectedDb) {
+                await loadTables(selectedDb);
+            } else {
+                tablesContainer.classList.add('hidden');
+                connectBtn.disabled = true;
+            }
+        });
+    }
     
     if (cancelBtn) {
         cancelBtn.addEventListener('click', () => {
             closeModal('database-modal');
-            clearFormInputs();
+            resetDatabaseModal();
         });
     }
     
     if (connectBtn) {
-        connectBtn.addEventListener('click', () => {
-            const dbName = document.getElementById('db-name').value;
-            const tableName = document.getElementById('db-table').value;
-            const description = document.getElementById('db-description').value;
+        connectBtn.addEventListener('click', async () => {
+            const selectedDb = dbSelect.value;
+            const selectedTables = Array.from(tablesCheckboxes.querySelectorAll('input[type="checkbox"]:checked'))
+                .map(cb => cb.value);
             
-            if (!dbName || !tableName || !description) {
-                showNotification('Please fill in all fields', 'error');
+            if (!selectedDb || selectedTables.length === 0) {
+                showNotification('Please select a database and at least one table', 'error');
                 return;
             }
             
-            const aiDescription = generateAITitle(description, 'database');
-            
-            const source = {
-                id: Date.now(),
-                type: 'database',
-                description: aiDescription,
-                source: `${dbName}.${tableName}`,
-                fullDescription: description,
-                dbName: dbName,
-                tableName: tableName
-            };
-            
-            addDataSource(source);
-            closeModal('database-modal');
-            clearFormInputs();
-            showNotification('Database connected successfully!', 'success');
+            try {
+                // Send selected tables to server
+                const response = await fetch('http://localhost:6001/api/tables/select', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        database: selectedDb,
+                        tables: selectedTables
+                    })
+                });
+                
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || 'Failed to connect to database');
+                }
+                
+                const result = await response.json();
+                
+                // Add to local data sources
+                const source = {
+                    id: Date.now(),
+                    type: 'database',
+                    description: `Database: ${selectedDb}`,
+                    source: `${selectedDb} (${selectedTables.length} table${selectedTables.length > 1 ? 's' : ''})`,
+                    dbName: selectedDb,
+                    tables: selectedTables
+                };
+                
+                addDataSource(source);
+                closeModal('database-modal');
+                resetDatabaseModal();
+                showNotification(`Connected to ${selectedTables.length} table${selectedTables.length > 1 ? 's' : ''} successfully!`, 'success');
+                
+            } catch (error) {
+                console.error('Error connecting to database:', error);
+                showNotification(error.message || 'Failed to connect to database', 'error');
+            }
         });
     }
 }
+
+async function loadDatabases() {
+    const dbSelect = document.getElementById('db-select');
+    if (!dbSelect) return;
+    
+    try {
+        const response = await fetch('http://localhost:6001/api/databases');
+        const data = await response.json();
+        
+        if (data.databases) {
+            dbSelect.innerHTML = '<option value="">Select a database...</option>';
+            data.databases.forEach(db => {
+                const option = document.createElement('option');
+                option.value = db;
+                option.textContent = db;
+                dbSelect.appendChild(option);
+            });
+        }
+    } catch (error) {
+        console.error('Error loading databases:', error);
+        dbSelect.innerHTML = '<option value="">Error loading databases</option>';
+        showNotification('Failed to load databases. Make sure the server is running.', 'error');
+    }
+}
+
+async function loadTables(database) {
+    const tablesContainer = document.getElementById('tables-container');
+    const tablesCheckboxes = document.getElementById('tables-checkboxes');
+    const connectBtn = document.getElementById('connect-database');
+    
+    if (!tablesCheckboxes) return;
+    
+    try {
+        const response = await fetch(`http://localhost:6001/api/databases/${database}/tables`);
+        const data = await response.json();
+        
+        if (data.tables) {
+            tablesCheckboxes.innerHTML = '';
+            data.tables.forEach(table => {
+                const div = document.createElement('div');
+                div.className = 'flex items-center gap-2';
+                div.innerHTML = `
+                    <input type="checkbox" id="table-${table}" value="${table}" class="w-4 h-4 text-purple-600 border-gray-300 rounded focus:ring-purple-500">
+                    <label for="table-${table}" class="text-sm text-gray-700 cursor-pointer">${table}</label>
+                `;
+                tablesCheckboxes.appendChild(div);
+                
+                // Enable connect button when at least one table is selected
+                div.querySelector('input').addEventListener('change', () => {
+                    const anyChecked = tablesCheckboxes.querySelectorAll('input[type="checkbox"]:checked').length > 0;
+                    connectBtn.disabled = !anyChecked;
+                });
+            });
+            
+            tablesContainer.classList.remove('hidden');
+            connectBtn.disabled = true;
+        }
+    } catch (error) {
+        console.error('Error loading tables:', error);
+        showNotification('Failed to load tables', 'error');
+    }
+}
+
+function resetDatabaseModal() {
+    const dbSelect = document.getElementById('db-select');
+    const tablesContainer = document.getElementById('tables-container');
+    const tablesCheckboxes = document.getElementById('tables-checkboxes');
+    const connectBtn = document.getElementById('connect-database');
+    
+    if (dbSelect) dbSelect.value = '';
+    if (tablesCheckboxes) tablesCheckboxes.innerHTML = '';
+    if (tablesContainer) tablesContainer.classList.add('hidden');
+    if (connectBtn) connectBtn.disabled = true;
+}
+
 
 // Setup Documents modal
 function setupDocumentsModal() {
@@ -984,13 +1108,14 @@ function renderCollectionTable() {
             
             if (action.type === 'form') {
                 row.innerHTML = `
-                    <td class="px-4 py-3 text-sm text-gray-900">${action.title}</td>
+                    <td class="px-4 py-3 text-sm">
+                        <a href="${action.link}" target="_blank" class="text-blue-600 hover:text-blue-800 hover:underline">
+                            link
+                        </a>
+                    </td>
                     <td class="px-4 py-3 text-sm text-gray-600">${action.startDate} - ${action.endDate}</td>
                     <td class="px-4 py-3 text-sm">
-                        <a href="${action.link}" target="_blank" class="text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-1">
-                            <i class="fas fa-external-link-alt text-xs"></i>
-                            <span>Form Link</span>
-                        </a>
+                        <span class="text-gray-700">${action.title}</span>
                     </td>
                     <td class="px-4 py-3 text-sm">
                         <button onclick="deleteCollectionAction(${action.id})" class="text-red-600 hover:text-red-800">
@@ -1041,9 +1166,15 @@ function renderSourcesTable() {
             row.style.height = '60px';
             row.onclick = () => editDataSource(source.id);
             
+            // Check if source has a link (URL)
+            const isUrl = source.source && (source.source.startsWith('http://') || source.source.startsWith('https://'));
+            const sourceDisplay = isUrl 
+                ? `<a href="${source.source}" target="_blank" class="text-blue-600 hover:text-blue-800 hover:underline" onclick="event.stopPropagation()">link</a>`
+                : `<span class="font-mono">${source.source}</span>`;
+            
             row.innerHTML = `
                 <td class="px-4 py-4 text-sm text-gray-900">${source.description}</td>
-                <td class="px-4 py-4 text-sm text-gray-600 font-mono">${source.source}</td>
+                <td class="px-4 py-4 text-sm text-gray-600">${sourceDisplay}</td>
                 <td class="px-4 py-4 text-sm">
                     <button onclick="event.stopPropagation(); deleteDataSource(${source.id})" class="text-red-600 hover:text-red-800">
                         <i class="fas fa-trash"></i>
@@ -1147,7 +1278,9 @@ function closeAllModals() {
         'documents-modal',
         'describe-modal',
         'edit-visualization-modal',
-        'edit-workspace-desc-modal'
+        'edit-workspace-desc-modal',
+        'view-chart-modal',
+        'view-csv-modal'
     ];
     
     modals.forEach(modalId => closeModal(modalId));
@@ -1293,14 +1426,20 @@ async function handleAIResponse(userMessage) {
         
         const data = await response.json();
         
+        console.log('Server response:', data);
+        
         // If a visualization was created, add it to the list
         if (data.visualization) {
+            console.log('Visualization received:', data.visualization);
+            
             const viz = {
                 id: Date.now(),
                 description: data.visualization.description,
-                type: data.visualization.type
+                type: data.visualization.type,
+                data: data.visualization.data || {}
             };
             
+            console.log('Adding visualization to scenario:', scenarioId, viz);
             visualizations[scenarioId].push(viz);
             renderVisualizationsTable();
         }
@@ -1360,6 +1499,8 @@ function renderVisualizationsTable() {
     
     const vizList = visualizations[scenarioId] || [];
     
+    console.log('Rendering visualizations for scenario:', scenarioId, 'Count:', vizList.length, 'List:', vizList);
+    
     tbody.innerHTML = '';
     
     if (vizList.length === 0) {
@@ -1368,40 +1509,91 @@ function renderVisualizationsTable() {
         emptyState?.classList.add('hidden');
         
         vizList.forEach(viz => {
+            console.log('Rendering viz:', viz);
             const row = document.createElement('tr');
             row.className = 'hover:bg-purple-50 transition-colors';
             
-            const typeIcon = viz.type === 'graph' ? '<i class="fas fa-chart-line"></i>' : viz.type === 'calculation' ? '<i class="fas fa-calculator"></i>' : '<i class="fas fa-file-excel"></i>';
-            const typeName = viz.type.charAt(0).toUpperCase() + viz.type.slice(1);
+            // Determine type icon and name
+            let typeIcon, typeName;
+            if (viz.type === 'graph') {
+                typeIcon = '<i class="fas fa-chart-line"></i>';
+                typeName = 'Graph';
+            } else if (viz.type === 'calculation') {
+                typeIcon = '<i class="fas fa-calculator"></i>';
+                typeName = 'Calculation';
+            } else if (viz.type === 'file') {
+                typeIcon = '<i class="fas fa-file-csv"></i>';
+                typeName = 'File';
+            } else {
+                typeIcon = '<i class="fas fa-file-excel"></i>';
+                typeName = viz.type.charAt(0).toUpperCase() + viz.type.slice(1);
+            }
             
-            row.innerHTML = `
-                <td colspan="3" class="px-4 py-3">
-                    <div class="flex items-center justify-between gap-4">
-                        <div class="flex-1 text-sm text-gray-900">${viz.description}</div>
-                        <div class="text-sm text-gray-600">
-                            <span class="inline-flex items-center gap-1">
-                                <span>${typeIcon}</span>
-                                <span>${typeName}</span>
-                            </span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <button onclick="editVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Edit">
-                                <i class="fas fa-edit"></i>
-                            </button>
-                            <button onclick="deleteVisualization(${viz.id})" class="text-red-600 hover:text-red-800 transition-colors" title="Delete">
-                                <i class="fas fa-trash"></i>
-                            </button>
-                        </div>
-                    </div>
+            // Create click to view section based on type
+            let clickToViewSection;
+            if (viz.type === 'file' && viz.data?.download_url) {
+                // For file type, make "click to view" a download link
+                const downloadUrl = `http://localhost:6001${viz.data.download_url}`;
+                clickToViewSection = `
                     <div class="flex items-center justify-center mt-2 mb-1">
                         <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
-                        <span class="px-3 text-xs text-gray-400 italic">click to view</span>
+                        <a href="${downloadUrl}" target="_blank" class="px-3 text-xs text-blue-600 hover:text-blue-800 hover:underline italic cursor-pointer transition-all">Click to View</a>
                         <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                    </div>
+                `;
+            } else {
+                clickToViewSection = `
+                    <div class="flex items-center justify-center mt-2 mb-1">
+                        <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                        <span class="px-3 text-xs text-gray-400 italic">Click to View</span>
+                        <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                    </div>
+                `;
+            }
+            
+            row.innerHTML = `
+                <td class="px-4 py-3 text-sm text-gray-900 align-top">${viz.description}</td>
+                <td class="px-4 py-3 text-sm text-gray-600 align-top">
+                    <span class="inline-flex items-center gap-1">
+                        <span>${typeIcon}</span>
+                        <span>${typeName}</span>
+                    </span>
+                </td>
+                <td class="px-4 py-3 text-sm align-top">
+                    <div class="flex items-center gap-2">
+                        <button onclick="editVisualization(${viz.id})" class="text-blue-600 hover:text-blue-800 transition-colors" title="Edit">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button onclick="deleteVisualization(${viz.id})" class="text-red-600 hover:text-red-800 transition-colors" title="Delete">
+                            <i class="fas fa-trash"></i>
+                        </button>
                     </div>
                 </td>
             `;
             
-            tbody.appendChild(row);
+            // Add click to view section as a separate row if needed
+            if (viz.type === 'file' && viz.data?.download_url) {
+                const downloadUrl = `http://localhost:6001${viz.data.download_url}`;
+                const clickRow = document.createElement('tr');
+                clickRow.className = '';
+                
+                // Determine if it's a chart or CSV based on filename or chart_type
+                const isChart = viz.data.chart_type === 'pie' || viz.data.filename?.endsWith('.png');
+                
+                clickRow.innerHTML = `
+                    <td colspan="3" class="px-4 pb-3 pt-1">
+                        <div class="flex items-center justify-center">
+                            <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                            <a href="javascript:void(0)" onclick="viewVisualization('${downloadUrl}', ${isChart}, '${viz.data.filename}')" class="px-3 text-xs text-blue-600 hover:text-blue-800 hover:underline italic cursor-pointer transition-all">Click to View</a>
+                            <div class="flex-1 max-w-[150px] h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent"></div>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(row);
+                tbody.appendChild(clickRow);
+            } else {
+                tbody.appendChild(row);
+            }
         });
     }
 }
@@ -1511,4 +1703,102 @@ function renderChatHistory() {
 setTimeout(() => {
     setupChatInterface();
     setupEditVisualizationModal();
+    setupViewModals();
 }, 100);
+
+// View visualization function (chart or CSV)
+window.viewVisualization = async function(downloadUrl, isChart, filename) {
+    if (isChart) {
+        // Show chart modal - use view endpoint for inline display
+        const viewUrl = downloadUrl.replace('/api/download/', '/api/view/');
+        const chartImage = document.getElementById('chart-image');
+        const downloadBtn = document.getElementById('download-chart-btn');
+        
+        chartImage.src = viewUrl;
+        downloadBtn.href = downloadUrl;
+        downloadBtn.download = filename;
+        
+        showModal('view-chart-modal');
+    } else {
+        // Fetch and display CSV data - use view endpoint
+        const viewUrl = downloadUrl.replace('/api/download/', '/api/view/');
+        
+        try {
+            const response = await fetch(viewUrl);
+            const csvText = await response.text();
+            
+            // Parse CSV
+            const rows = csvText.split('\n').filter(row => row.trim());
+            const headers = rows[0].split(',').map(h => h.trim());
+            const data = rows.slice(1).map(row => row.split(',').map(cell => cell.trim()));
+            
+            // Create table HTML
+            let tableHTML = '<table class="min-w-full divide-y divide-gray-200 border border-gray-300">';
+            
+            // Headers
+            tableHTML += '<thead class="bg-gray-50"><tr>';
+            headers.forEach(header => {
+                tableHTML += `<th class="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider border-r border-gray-200">${header}</th>`;
+            });
+            tableHTML += '</tr></thead>';
+            
+            // Body
+            tableHTML += '<tbody class="bg-white divide-y divide-gray-200">';
+            data.forEach((row, idx) => {
+                tableHTML += `<tr class="${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}">`;
+                row.forEach(cell => {
+                    tableHTML += `<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 border-r border-gray-200">${cell}</td>`;
+                });
+                tableHTML += '</tr>';
+            });
+            tableHTML += '</tbody></table>';
+            
+            // Insert table
+            document.getElementById('csv-table-container').innerHTML = tableHTML;
+            
+            // Set download button
+            const downloadBtn = document.getElementById('download-csv-btn');
+            downloadBtn.href = downloadUrl;
+            downloadBtn.download = filename;
+            
+            showModal('view-csv-modal');
+        } catch (error) {
+            console.error('Error loading CSV:', error);
+            showNotification('Error loading CSV file', 'error');
+        }
+    }
+};
+
+// Setup view modals
+function setupViewModals() {
+    // Chart modal
+    const closeChartModal = document.getElementById('close-chart-modal');
+    const closeChartBtn = document.getElementById('close-chart-btn');
+    
+    if (closeChartModal) {
+        closeChartModal.addEventListener('click', () => closeModal('view-chart-modal'));
+    }
+    if (closeChartBtn) {
+        closeChartBtn.addEventListener('click', () => closeModal('view-chart-modal'));
+    }
+    
+    // CSV modal
+    const closeCsvModal = document.getElementById('close-csv-modal');
+    const closeCsvBtn = document.getElementById('close-csv-btn');
+    
+    if (closeCsvModal) {
+        closeCsvModal.addEventListener('click', () => closeModal('view-csv-modal'));
+    }
+    if (closeCsvBtn) {
+        closeCsvBtn.addEventListener('click', () => closeModal('view-csv-modal'));
+    }
+    
+    // Close modals on ESC key
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeModal('view-chart-modal');
+            closeModal('view-csv-modal');
+        }
+    });
+}
+
